@@ -2,6 +2,7 @@ package ek.dk.yogaFestival.service;
 
 import ek.dk.yogaFestival.dto.ActivityRegistrationRequest;
 import ek.dk.yogaFestival.model.Activity;
+import ek.dk.yogaFestival.model.ActivityRegistration;
 import ek.dk.yogaFestival.model.Festival;
 import ek.dk.yogaFestival.model.FestivalRegistration;
 import ek.dk.yogaFestival.model.Participant;
@@ -23,6 +24,8 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @SpringBootTest(properties = {
         "spring.datasource.url=jdbc:h2:mem:activity-registration-concurrency;DB_CLOSE_DELAY=-1;LOCK_TIMEOUT=10000;NON_KEYWORDS=YEAR",
@@ -84,7 +87,96 @@ class ConcurrentActivityRegistrationIntegrationTest {
     }
 
     @Test
-    void simultaneousRegistrationsCannotOverbookLastPlace() throws Exception {
+    void waitlistedRegistrationsDoNotCountAsConfirmedOrReduceAvailability() {
+        Festival festival = festivalRepo.save(new Festival("Waitlist Capacity Festival", 2026));
+        FestivalRegistration confirmedRegistration = createFestivalRegistration(festival, "confirmed");
+        FestivalRegistration waitlistedRegistration = createFestivalRegistration(festival, "waitlisted");
+
+        Activity activity = new Activity(
+                null,
+                "Waitlist Capacity Yoga",
+                "Waitlist capacity check",
+                "Instructor",
+                "Room 1",
+                LocalDateTime.of(2026, 6, 1, 9, 0),
+                LocalDateTime.of(2026, 6, 1, 10, 0),
+                3,
+                null
+        );
+        activity.setFestival(festival);
+        activity = activityRepo.save(activity);
+        activityRegistrationRepo.save(new ActivityRegistration(
+                confirmedRegistration,
+                activity,
+                RegistrationStatus.CONFIRMED
+        ));
+        activityRegistrationRepo.save(new ActivityRegistration(
+                waitlistedRegistration,
+                activity,
+                RegistrationStatus.WAITLISTED
+        ));
+
+        assertEquals(1L, activityService.getConfirmedRegistrationCount(activity.getId()));
+        assertEquals(2, activityService.getAvailablePlaces(activity));
+        assertEquals(
+                List.of("confirmed@example.com"),
+                activityRegistrationService.getConfirmedParticipants(activity.getId())
+                        .stream().map(participant -> participant.email()).toList()
+        );
+        assertEquals(
+                List.of("waitlisted@example.com"),
+                activityRegistrationService.getWaitlistedParticipants(activity.getId())
+                        .stream().map(participant -> participant.email()).toList()
+        );
+    }
+
+    @Test
+    void participantCannotJoinSameWaitlistMoreThanOnce() {
+        Festival festival = festivalRepo.save(new Festival("Waitlist Duplicate Festival", 2026));
+        FestivalRegistration confirmedRegistration = createFestivalRegistration(festival, "duplicate-confirmed");
+        FestivalRegistration waitlistedRegistration = createFestivalRegistration(festival, "duplicate-waitlisted");
+
+        Activity activity = new Activity(
+                null,
+                "Waitlist Duplicate Yoga",
+                "Waitlist duplicate check",
+                "Instructor",
+                "Room 1",
+                LocalDateTime.of(2026, 6, 1, 9, 0),
+                LocalDateTime.of(2026, 6, 1, 10, 0),
+                1,
+                null
+        );
+        activity.setFestival(festival);
+        activity = activityRepo.save(activity);
+        Long activityId = activity.getId();
+
+        activityRegistrationService.register(
+                new ActivityRegistrationRequest(confirmedRegistration.getId(), List.of(activityId))
+        );
+        activityRegistrationService.register(
+                new ActivityRegistrationRequest(waitlistedRegistration.getId(), List.of(activityId))
+        );
+
+        IllegalArgumentException exception = assertThrows(
+                IllegalArgumentException.class,
+                () -> activityRegistrationService.register(
+                        new ActivityRegistrationRequest(waitlistedRegistration.getId(), List.of(activityId))
+                )
+        );
+
+        assertEquals(
+                "Participant is already registered for activity " + activityId,
+                exception.getMessage()
+        );
+        assertEquals(1L, activityRegistrationRepo.countByActivityIdAndStatus(
+                activityId,
+                RegistrationStatus.WAITLISTED
+        ));
+    }
+
+    @Test
+    void simultaneousRegistrationsConfirmOneAndWaitlistTheOther() throws Exception {
         Festival festival = festivalRepo.save(new Festival("Concurrency Festival", 2026));
         FestivalRegistration firstRegistration = createFestivalRegistration(festival, "first");
         FestivalRegistration secondRegistration = createFestivalRegistration(festival, "second");
@@ -117,14 +209,71 @@ class ConcurrentActivityRegistrationIntegrationTest {
                     (firstResult.get(15, TimeUnit.SECONDS) ? 1 : 0)
                             + (secondResult.get(15, TimeUnit.SECONDS) ? 1 : 0);
 
-            assertEquals(1, successfulRegistrations);
+            assertEquals(2, successfulRegistrations);
             assertEquals(1L, activityRegistrationRepo.countByActivityIdAndStatus(
                     activityId,
                     RegistrationStatus.CONFIRMED
             ));
+            assertEquals(1L, activityRegistrationRepo.countByActivityIdAndStatus(
+                    activityId,
+                    RegistrationStatus.WAITLISTED
+            ));
+            var waitlistedRegistrations =
+                    activityRegistrationRepo
+                            .findAllByActivity_IdAndStatusOrderByFestivalRegistration_Participant_NameAsc(
+                                    activityId,
+                                    RegistrationStatus.WAITLISTED
+                            );
+            assertEquals(1, waitlistedRegistrations.size());
+            assertEquals(RegistrationStatus.WAITLISTED, waitlistedRegistrations.get(0).getStatus());
+            var waitlist = activityRegistrationService.getWaitlistedParticipants(activityId);
+            assertEquals(1, waitlist.size());
+            assertTrue(
+                    List.of("first@example.com", "second@example.com").contains(waitlist.get(0).email())
+            );
+            assertEquals(0, activityService.getAvailablePlaces(activity));
         } finally {
             executor.shutdownNow();
         }
+    }
+
+    @Test
+    void waitlistedParticipantsAreReturnedInRegistrationOrder() {
+        Festival festival = festivalRepo.save(new Festival("Ordered Waitlist Festival", 2026));
+        FestivalRegistration firstRegistration = createFestivalRegistration(festival, "ordered-first");
+        FestivalRegistration secondRegistration = createFestivalRegistration(festival, "ordered-second");
+        FestivalRegistration thirdRegistration = createFestivalRegistration(festival, "ordered-third");
+
+        Activity activity = new Activity(
+                null,
+                "Ordered Waitlist Yoga",
+                "Waitlist order check",
+                "Instructor",
+                "Room 1",
+                LocalDateTime.of(2026, 6, 1, 9, 0),
+                LocalDateTime.of(2026, 6, 1, 10, 0),
+                1,
+                null
+        );
+        activity.setFestival(festival);
+        activity = activityRepo.save(activity);
+
+        activityRegistrationService.register(
+                new ActivityRegistrationRequest(firstRegistration.getId(), List.of(activity.getId()))
+        );
+        activityRegistrationService.register(
+                new ActivityRegistrationRequest(secondRegistration.getId(), List.of(activity.getId()))
+        );
+        activityRegistrationService.register(
+                new ActivityRegistrationRequest(thirdRegistration.getId(), List.of(activity.getId()))
+        );
+
+        var waitlist = activityRegistrationService.getWaitlistedParticipants(activity.getId());
+
+        assertEquals(
+                List.of("ordered-second@example.com", "ordered-third@example.com"),
+                waitlist.stream().map(participant -> participant.email()).toList()
+        );
     }
 
     private FestivalRegistration createFestivalRegistration(Festival festival, String suffix) {

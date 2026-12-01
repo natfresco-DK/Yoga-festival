@@ -1,5 +1,6 @@
 const activityList = document.querySelector("#activity-list");
 const participantList = document.querySelector("#participant-list");
+const waitlistList = document.querySelector("#waitlist-list");
 const selectedActivityLabel = document.querySelector("#selected-activity-label");
 const message = document.querySelector("#organizer-message");
 
@@ -57,7 +58,7 @@ function renderActivities() {
 
         const capacity = document.createElement("small");
         capacity.textContent =
-            `Kapacitet: ${activity.capacity} · Tilmeldte: ${activity.confirmedRegistrations} · Ledige: ${activity.availablePlaces}`;
+            `Kapacitet: ${activity.capacity} · Bekræftede: ${activity.confirmedRegistrations} · Ledige: ${activity.availablePlaces}`;
 
         button.append(name, time, capacity);
         button.addEventListener("click", () => selectActivity(activity.id));
@@ -69,26 +70,64 @@ async function loadParticipants(activityId, showLoading = false) {
     const requestId = ++participantRequestId;
     if (showLoading) {
         participantList.replaceChildren("Indlæser deltagere …");
+        waitlistList.replaceChildren("Indlæser venteliste …");
     }
 
-    const participants = await fetchJson(
-        `/api/activities/${encodeURIComponent(activityId)}/participants`,
-        "Deltagerlisten kunne ikke indlæses."
-    );
+    const encodedActivityId = encodeURIComponent(activityId);
+    const [participants, waitlistedParticipants] = await Promise.all([
+        fetchJson(
+            `/api/activities/${encodedActivityId}/participants`,
+            "Deltagerlisten kunne ikke indlæses."
+        ),
+        fetchJson(
+            `/api/activities/${encodedActivityId}/waitlist`,
+            "Ventelisten kunne ikke indlæses."
+        )
+    ]);
 
     if (requestId !== participantRequestId || String(activityId) !== selectedActivityId) {
         return;
     }
 
-    participantList.replaceChildren();
+    renderParticipants(
+        participantList,
+        participants,
+        "Ingen bekræftede deltagere er tilmeldt denne aktivitet.",
+        "Bekræftet plads",
+        "confirmed-status"
+    );
+    renderParticipants(
+        waitlistList,
+        waitlistedParticipants,
+        "Ventelisten er tom.",
+        "Afventer plads",
+        "waitlisted-status",
+        true
+    );
+}
+
+function renderParticipants(list, participants, emptyMessage, statusLabel, statusClass, showPosition = false) {
+    list.replaceChildren();
     if (participants.length === 0) {
-        participantList.append("Ingen bekræftede deltagere er tilmeldt denne aktivitet.");
+        list.append(emptyMessage);
         return;
     }
 
-    for (const participant of participants) {
+    participants.forEach((participant, index) => {
         const card = document.createElement("article");
         card.className = "participant-card";
+
+        const status = document.createElement("span");
+        status.className = `participant-status ${statusClass}`;
+        status.textContent = statusLabel;
+        card.append(status);
+
+        if (showPosition) {
+            const position = document.createElement("span");
+            position.className = "waitlist-position";
+            position.textContent = `Plads ${index + 1} på ventelisten`;
+            card.append(position);
+        }
 
         const name = document.createElement("h3");
         name.textContent = participant.name;
@@ -103,8 +142,8 @@ async function loadParticipants(activityId, showLoading = false) {
             card.append(phone);
         }
 
-        participantList.append(card);
-    }
+        list.append(card);
+    });
 }
 
 async function selectActivity(activityId) {
@@ -135,6 +174,7 @@ async function refreshOverview() {
         selectedActivityId = null;
         selectedActivityLabel.textContent = "Vælg en aktivitet for at se dens deltagere.";
         participantList.replaceChildren("Den valgte aktivitet findes ikke længere.");
+        waitlistList.replaceChildren("Den valgte aktivitet findes ikke længere.");
         renderActivities();
     }
 }

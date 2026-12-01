@@ -40,12 +40,21 @@
 
         <section class="panel" aria-labelledby="participants-heading">
             <div class="panel-heading">
-                <h2 id="participants-heading">Deltagere</h2>
+                <h2 id="participants-heading">Tilmeldinger</h2>
                 <p id="selected-activity-label">Vælg en aktivitet for at se dens deltagere.</p>
             </div>
-            <div id="participant-list" class="participant-list" aria-live="polite">
-                <p>Ingen aktivitet valgt.</p>
-            </div>
+            <section class="participant-status-section" aria-labelledby="confirmed-heading">
+                <h3 id="confirmed-heading">Bekræftede deltagere</h3>
+                <div id="participant-list" class="participant-list" aria-live="polite">
+                    <p>Ingen aktivitet valgt.</p>
+                </div>
+            </section>
+            <section class="participant-status-section waitlist-section" aria-labelledby="waitlist-heading">
+                <h3 id="waitlist-heading">Ventende deltagere</h3>
+                <div id="waitlist-list" class="participant-list" aria-live="polite">
+                    <p>Ingen aktivitet valgt.</p>
+                </div>
+            </section>
         </section>
     </div>
 </main>

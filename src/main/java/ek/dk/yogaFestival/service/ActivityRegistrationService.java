@@ -49,10 +49,10 @@ public class ActivityRegistrationService {
                 throw new IllegalArgumentException("Activity " + activityId + " does not belong to the registered festival");
             }
 
-            if (activityRegistrationRepo.existsByFestivalRegistration_Participant_IdAndActivity_IdAndStatus(
+            if (activityRegistrationRepo.existsByFestivalRegistration_Participant_IdAndActivity_IdAndStatusIn(
                     festivalRegistration.getParticipant().getId(),
                     activityId,
-                    RegistrationStatus.CONFIRMED
+                    List.of(RegistrationStatus.CONFIRMED, RegistrationStatus.WAITLISTED)
             )) {
                 throw new IllegalArgumentException(
                         "Participant is already registered for activity " + activityId
@@ -63,13 +63,12 @@ public class ActivityRegistrationService {
                     activityId,
                     RegistrationStatus.CONFIRMED
             );
-            if (confirmedRegistrations >= activity.getCapacity()) {
-                throw new IllegalArgumentException(
-                        "Activity " + activityId + " is full"
-                );
-            }
-
-            registrations.add(activityRegistrationRepo.save(new ActivityRegistration(festivalRegistration, activity)));
+            RegistrationStatus status = confirmedRegistrations >= activity.getCapacity()
+                    ? RegistrationStatus.WAITLISTED
+                    : RegistrationStatus.CONFIRMED;
+            registrations.add(activityRegistrationRepo.save(
+                    new ActivityRegistration(festivalRegistration, activity, status)
+            ));
         }
         return registrations;
     }
@@ -84,6 +83,27 @@ public class ActivityRegistrationService {
                 .findAllByActivity_IdAndStatusOrderByFestivalRegistration_Participant_NameAsc(
                         activityId,
                         RegistrationStatus.CONFIRMED
+                )
+                .stream().map(registration -> {
+                    var participant = registration.getFestivalRegistration().getParticipant();
+                    return new ActivityParticipantResponse(
+                            participant.getName(),
+                            participant.getEmail(),
+                            participant.getPhoneNumber()
+                    );
+                }).toList();
+    }
+
+    @Transactional(readOnly = true)
+    public List<ActivityParticipantResponse> getWaitlistedParticipants(Long activityId) {
+        if (!activityRepo.existsById(activityId)) {
+            throw new IllegalArgumentException("Activity with id " + activityId + " does not exist");
+        }
+
+        return activityRegistrationRepo
+                .findAllByActivity_IdAndStatusOrderByRegistrationDateAscIdAsc(
+                        activityId,
+                        RegistrationStatus.WAITLISTED
                 )
                 .stream().map(registration -> {
                     var participant = registration.getFestivalRegistration().getParticipant();

@@ -122,11 +122,16 @@ function renderActivityOptions() {
         checkbox.value = activity.id;
 
         const text = document.createElement("span");
-        text.textContent = `${activity.name} – ${activity.room ?? "Lokale ikke angivet"}`;
         text.className = "activity-option-details";
 
+        const name = document.createElement("span");
+        name.textContent = `${activity.name} – ${activity.room ?? "Lokale ikke angivet"}`;
+
         const details = document.createElement("small");
-        details.textContent = `${formatDateTime(activity.startTime)} – ${formatDateTime(activity.endTime)} · ${activity.availablePlaces} ledige pladser`;
+        const availability = activity.availablePlaces > 0
+            ? `${activity.availablePlaces} ledige pladser`
+            : "Fuldt booket – vælg for at komme på venteliste";
+        details.textContent = `${formatDateTime(activity.startTime)} – ${formatDateTime(activity.endTime)} · ${availability}`;
 
         text.append(name, details);
 
@@ -207,17 +212,24 @@ form.addEventListener("submit", async event => {
             return;
         }
 
+        const activityRegistrations = await activityResponse.json();
+        const hasWaitlistedActivities = activityRegistrations.some(
+            registration => registration.status === "WAITLISTED"
+        );
+        const completionMessage = hasWaitlistedActivities
+            ? "Deltageren er registreret. En eller flere aktiviteter er på venteliste; det er ikke en bekræftet tilmelding."
+            : "Deltageren er registreret og tilmeldt valgte aktiviteter.";
         const selectedFestivalId = festivalSelect.value;
         form.reset();
         festivalSelect.value = selectedFestivalId;
         try {
             await loadActivities();
-            showMessage("Deltageren er registreret og tilmeldt valgte aktiviteter.");
+            showMessage(completionMessage);
         } catch (error) {
             console.error("Could not refresh activity availability:", error);
             showMessage(
-                "Tilmeldingen blev gennemført, men ledige pladser kunne ikke opdateres. Genindlæs aktiviteterne for at se den aktuelle status.",
-                true
+                `${completionMessage} Aktivitetsstatus kunne ikke opdateres; genindlæs siden for den aktuelle status.`,
+                !hasWaitlistedActivities
             );
         }
     } catch (error) {
