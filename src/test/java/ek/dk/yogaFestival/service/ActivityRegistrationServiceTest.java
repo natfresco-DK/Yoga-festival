@@ -48,8 +48,8 @@ class ActivityRegistrationServiceTest {
         when(activityRegistrationRepo.countByActivityIdAndStatus(
                 10L, RegistrationStatus.CONFIRMED
         )).thenReturn(1L);
-        when(activityRegistrationRepo.existsByFestivalRegistration_Participant_IdAndActivity_IdAndStatus(
-                15L, 10L, RegistrationStatus.CONFIRMED
+        when(activityRegistrationRepo.existsByFestivalRegistration_Participant_IdAndActivity_IdAndStatusIn(
+                15L, 10L, java.util.List.of(RegistrationStatus.CONFIRMED, RegistrationStatus.WAITLISTED)
         )).thenReturn(false);
         when(activity.getCapacity()).thenReturn(2);
         when(activityRegistrationRepo.save(any(ActivityRegistration.class)))
@@ -60,11 +60,12 @@ class ActivityRegistrationServiceTest {
         );
 
         assertEquals(1, saved.size());
+        assertEquals(RegistrationStatus.CONFIRMED, saved.get(0).getStatus());
         verify(activityRegistrationRepo).save(any(ActivityRegistration.class));
     }
 
     @Test
-    void shouldRejectRegistrationWhenActivityIsFull() {
+    void shouldWaitlistRegistrationWhenActivityIsFull() {
         Festival festival = mock(Festival.class);
         FestivalRegistration festivalRegistration = mock(FestivalRegistration.class);
         Activity activity = mock(Activity.class);
@@ -73,30 +74,30 @@ class ActivityRegistrationServiceTest {
         when(activityRegistrationRepo.countByActivityIdAndStatus(
                 10L, RegistrationStatus.CONFIRMED
         )).thenReturn(2L);
-        when(activityRegistrationRepo.existsByFestivalRegistration_Participant_IdAndActivity_IdAndStatus(
-                15L, 10L, RegistrationStatus.CONFIRMED
+        when(activityRegistrationRepo.existsByFestivalRegistration_Participant_IdAndActivity_IdAndStatusIn(
+                15L, 10L, java.util.List.of(RegistrationStatus.CONFIRMED, RegistrationStatus.WAITLISTED)
         )).thenReturn(false);
         when(activity.getCapacity()).thenReturn(2);
+        when(activityRegistrationRepo.save(any(ActivityRegistration.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
 
-        IllegalArgumentException exception = assertThrows(
-                IllegalArgumentException.class,
-                () -> registrationService.register(
-                        new ActivityRegistrationRequest(5L, java.util.List.of(10L))
-                )
+        var saved = registrationService.register(
+                new ActivityRegistrationRequest(5L, java.util.List.of(10L))
         );
 
-        assertEquals("Activity 10 is full", exception.getMessage());
-        verify(activityRegistrationRepo, never()).save(any(ActivityRegistration.class));
+        assertEquals(1, saved.size());
+        assertEquals(RegistrationStatus.WAITLISTED, saved.get(0).getStatus());
+        verify(activityRegistrationRepo).save(any(ActivityRegistration.class));
     }
 
     @Test
-    void shouldRejectParticipantAlreadyRegisteredThroughAnotherFestivalRegistration() {
+    void shouldRejectParticipantAlreadyOnWaitlistThroughAnotherFestivalRegistration() {
         Festival festival = mock(Festival.class);
         FestivalRegistration festivalRegistration = mock(FestivalRegistration.class);
         Activity activity = mock(Activity.class);
         prepareRegistration(festival, festivalRegistration, activity, 5L, 10L);
-        when(activityRegistrationRepo.existsByFestivalRegistration_Participant_IdAndActivity_IdAndStatus(
-                15L, 10L, RegistrationStatus.CONFIRMED
+        when(activityRegistrationRepo.existsByFestivalRegistration_Participant_IdAndActivity_IdAndStatusIn(
+                15L, 10L, java.util.List.of(RegistrationStatus.CONFIRMED, RegistrationStatus.WAITLISTED)
         )).thenReturn(true);
 
         IllegalArgumentException exception = assertThrows(
@@ -110,6 +111,12 @@ class ActivityRegistrationServiceTest {
                 "Participant is already registered for activity 10",
                 exception.getMessage()
         );
+        verify(activityRegistrationRepo)
+                .existsByFestivalRegistration_Participant_IdAndActivity_IdAndStatusIn(
+                        15L,
+                        10L,
+                        java.util.List.of(RegistrationStatus.CONFIRMED, RegistrationStatus.WAITLISTED)
+                );
         verify(activityRegistrationRepo, never()).save(any(ActivityRegistration.class));
     }
 

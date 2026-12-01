@@ -23,17 +23,25 @@ public class ActivityRegistration {
     private LocalDateTime registrationDate;
 
     @Enumerated(EnumType.STRING)
-    @Column(nullable = false)
+    @Column(nullable = false, length = 16)
     private RegistrationStatus status;
 
     protected ActivityRegistration() {
     }
 
     public ActivityRegistration(FestivalRegistration festivalRegistration, Activity activity) {
+        this(festivalRegistration, activity, RegistrationStatus.CONFIRMED);
+    }
+
+    public ActivityRegistration(
+            FestivalRegistration festivalRegistration,
+            Activity activity,
+            RegistrationStatus status
+    ) {
         this.festivalRegistration = festivalRegistration;
         this.activity = activity;
         this.registrationDate = LocalDateTime.now();
-        this.status = RegistrationStatus.CONFIRMED;
+        this.status = status;
     }
 
     public Long getId() {

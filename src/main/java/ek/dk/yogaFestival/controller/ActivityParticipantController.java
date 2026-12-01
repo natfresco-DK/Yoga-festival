@@ -21,4 +21,9 @@ public class ActivityParticipantController {
     public List<ActivityParticipantResponse> getConfirmedParticipants(@PathVariable Long activityId) {
         return registrationService.getConfirmedParticipants(activityId);
     }
+
+    @GetMapping("/api/activities/{activityId}/waitlist")
+    public List<ActivityParticipantResponse> getWaitlistedParticipants(@PathVariable Long activityId) {
+        return registrationService.getWaitlistedParticipants(activityId);
+    }
 }
