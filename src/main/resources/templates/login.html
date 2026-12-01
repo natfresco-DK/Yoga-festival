@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="da">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Log ind | Yogafestivalen</title>
+    <link rel="stylesheet" th:href="@{/css/styles.css}">
+</head>
+<body>
+<header class="site-header">
+    <div class="container header-content">
+        <a th:href="@{/}" class="brand">Yogafestivalen</a>
+    </div>
+</header>
+
+<main class="container">
+    <div class="page-heading">
+        <p class="eyebrow">Administrator</p>
+        <h1>Log ind</h1>
+        <p>Log ind for at åbne festivalens arrangøroversigt.</p>
+    </div>
+
+    <form class="panel" th:action="@{/api/login}" method="post">
+        <div class="field">
+            <label for="username">Brugernavn</label>
+            <input id="username" name="username" type="text" autocomplete="username" required autofocus>
+        </div>
+        <div class="field">
+            <label for="password">Adgangskode</label>
+            <input id="password" name="password" type="password" autocomplete="current-password" required>
+        </div>
+
+        <p class="message error" role="alert" th:if="${param.error}">
+            Brugernavn eller adgangskode er forkert.
+        </p>
+        <p class="message" role="status" th:if="${param.logout}">
+            Du er logget ud.
+        </p>
+        <div class="form-actions">
+            <button class="btn btn-primary" type="submit">Log ind</button>
+        </div>
+    </form>
+</main>
+</body>
+</html>

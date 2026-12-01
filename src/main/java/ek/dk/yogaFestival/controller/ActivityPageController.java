@@ -6,9 +6,19 @@ import org.springframework.web.bind.annotation.GetMapping;
 @Controller
 public class ActivityPageController {
 
+    @GetMapping("/login")
+    public String loginPage() {
+        return "login";
+    }
+
     @GetMapping("/activities")
     public String activitiesPage() {
         return "activities";
+    }
+
+    @GetMapping("/")
+    public String startPage() {
+        return "registration";
     }
 
     @GetMapping("/registration")

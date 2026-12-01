@@ -12,6 +12,9 @@
 <header class="site-header">
     <div class="container header-content">
         <a th:href="@{/activities}" class="brand">Yogafestivalen</a>
+        <form th:action="@{/api/logout}" method="post">
+            <button class="btn btn-secondary" type="submit">Log ud</button>
+        </form>
     </div>
 </header>
 
