@@ -99,6 +99,21 @@ class ActivityServiceTest {
     }
 
     @Test
+    void shouldNotExposeAvailablePlacesWhileWaitlistHasPriority() {
+        Activity activity = new Activity();
+        activity.setId(10L);
+        activity.setCapacity(3);
+        when(activityRegistrationRepo.countByActivityIdAndStatus(
+                10L, RegistrationStatus.CONFIRMED
+        )).thenReturn(1L);
+        when(activityRegistrationRepo.countByActivityIdAndStatus(
+                10L, RegistrationStatus.WAITLISTED
+        )).thenReturn(1L);
+
+        assertEquals(0, activityService.getAvailablePlaces(activity));
+    }
+
+    @Test
     void shouldUpdateExistingActivityAndPreserveRelations() {
         Festival festival = new Festival("Yoga Festival", 2026);
         Activity existing = new Activity(
