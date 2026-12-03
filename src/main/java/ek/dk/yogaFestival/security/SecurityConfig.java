@@ -18,7 +18,10 @@ public class SecurityConfig {
                         .requestMatchers("/", "/registration", "/login", "/error", "/css/**","/js/registration.js").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/activities", "/api/festivals").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/participants/registrations","/api/activity-registrations").permitAll()
-                        .requestMatchers("/activities", "/organizer", "/js/activities.js", "/js/organizer.js","/api/activities/*/participants").hasRole("ADMIN")
+                        .requestMatchers("/activities", "/organizer", "/js/activities.js", "/js/organizer.js",
+                                "/api/activities/*/participants", "/api/activities/*/cancelled-participants",
+                                "/api/activities/*/participants/*/cancel", "/api/activities/*/waitlist")
+                        .hasRole("ADMIN")
                         .requestMatchers(HttpMethod.POST, "/api/activities").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.PUT, "/api/activities/**").hasRole("ADMIN")
                         .anyRequest().hasRole("ADMIN")
