@@ -92,7 +92,14 @@ public class ActivityService {
                 activity.getId(),
                 RegistrationStatus.CONFIRMED
         );
-        return (int) (activity.getCapacity() - confirmedRegistrations);
+        long waitlistedRegistrations = activityRegistrationRepo.countByActivityIdAndStatus(
+                activity.getId(),
+                RegistrationStatus.WAITLISTED
+        );
+        if (waitlistedRegistrations > 0) {
+            return 0;
+        }
+        return Math.max(0, (int) (activity.getCapacity() - confirmedRegistrations));
     }
 
     private void validateActivityRequest(ActivityRequest request) {

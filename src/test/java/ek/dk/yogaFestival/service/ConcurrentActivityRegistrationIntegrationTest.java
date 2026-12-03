@@ -87,7 +87,85 @@ class ConcurrentActivityRegistrationIntegrationTest {
     }
 
     @Test
-    void waitlistedRegistrationsDoNotCountAsConfirmedOrReduceAvailability() {
+    void cancellationReleasesSeatWhenThereIsNoWaitlistAndLeavesOtherActivityAlone() {
+        Festival festival = festivalRepo.save(new Festival("Cancellation Festival", 2026));
+        FestivalRegistration participant = createFestivalRegistration(festival, "cancel-one");
+        FestivalRegistration nextParticipant = createFestivalRegistration(festival, "cancel-next");
+        Activity cancelledActivity = createActivity(festival, "Cancelled Yoga", 1);
+        Activity otherActivity = createActivity(festival, "Other Yoga", 1);
+
+        activityRegistrationService.register(new ActivityRegistrationRequest(
+                participant.getId(),
+                List.of(cancelledActivity.getId(), otherActivity.getId())
+        ));
+        ActivityRegistration cancelledRegistration =
+                activityRegistrationRepo.findAllByActivity_IdAndStatusOrderByFestivalRegistration_Participant_NameAsc(
+                        cancelledActivity.getId(),
+                        RegistrationStatus.CONFIRMED
+                ).getFirst();
+
+        activityRegistrationService.cancel(cancelledActivity.getId(), cancelledRegistration.getId());
+
+        assertEquals(0L, activityRegistrationRepo.countByActivityIdAndStatus(
+                cancelledActivity.getId(),
+                RegistrationStatus.CONFIRMED
+        ));
+        assertEquals(1L, activityRegistrationRepo.countByActivityIdAndStatus(
+                cancelledActivity.getId(),
+                RegistrationStatus.CANCELLED
+        ));
+        assertEquals(1, activityService.getAvailablePlaces(cancelledActivity));
+        assertEquals(1L, activityRegistrationRepo.countByActivityIdAndStatus(
+                otherActivity.getId(),
+                RegistrationStatus.CONFIRMED
+        ));
+        var next = activityRegistrationService.register(
+                new ActivityRegistrationRequest(nextParticipant.getId(), List.of(cancelledActivity.getId()))
+        );
+        assertEquals(RegistrationStatus.CONFIRMED, next.getFirst().getStatus());
+    }
+
+    @Test
+    void repeatedCancellationDoesNotReleasePlaceAheadOfExistingWaitlist() {
+        Festival festival = festivalRepo.save(new Festival("Cancellation Waitlist Festival", 2026));
+        FestivalRegistration confirmedParticipant = createFestivalRegistration(festival, "cancel-confirmed");
+        FestivalRegistration waitingParticipant = createFestivalRegistration(festival, "cancel-waiting");
+        FestivalRegistration newParticipant = createFestivalRegistration(festival, "cancel-new");
+        Activity activity = createActivity(festival, "Cancellation Waitlist Yoga", 1);
+
+        activityRegistrationService.register(
+                new ActivityRegistrationRequest(confirmedParticipant.getId(), List.of(activity.getId()))
+        );
+        activityRegistrationService.register(
+                new ActivityRegistrationRequest(waitingParticipant.getId(), List.of(activity.getId()))
+        );
+        ActivityRegistration confirmed =
+                activityRegistrationRepo.findAllByActivity_IdAndStatusOrderByFestivalRegistration_Participant_NameAsc(
+                        activity.getId(),
+                        RegistrationStatus.CONFIRMED
+                ).getFirst();
+
+        activityRegistrationService.cancel(activity.getId(), confirmed.getId());
+        activityRegistrationService.cancel(activity.getId(), confirmed.getId());
+        var newRegistration = activityRegistrationService.register(
+                new ActivityRegistrationRequest(newParticipant.getId(), List.of(activity.getId()))
+        );
+
+        assertEquals(1L, activityRegistrationRepo.countByActivityIdAndStatus(
+                activity.getId(),
+                RegistrationStatus.CANCELLED
+        ));
+        assertEquals(0, activityService.getAvailablePlaces(activity));
+        assertEquals(RegistrationStatus.WAITLISTED, newRegistration.getFirst().getStatus());
+        assertEquals(
+                List.of("cancel-waiting@example.com", "cancel-new@example.com"),
+                activityRegistrationService.getWaitlistedParticipants(activity.getId())
+                        .stream().map(participant -> participant.email()).toList()
+        );
+    }
+
+    @Test
+    void waitlistedRegistrationHasPriorityOverAnyPubliclyAvailablePlace() {
         Festival festival = festivalRepo.save(new Festival("Waitlist Capacity Festival", 2026));
         FestivalRegistration confirmedRegistration = createFestivalRegistration(festival, "confirmed");
         FestivalRegistration waitlistedRegistration = createFestivalRegistration(festival, "waitlisted");
@@ -117,7 +195,7 @@ class ConcurrentActivityRegistrationIntegrationTest {
         ));
 
         assertEquals(1L, activityService.getConfirmedRegistrationCount(activity.getId()));
-        assertEquals(2, activityService.getAvailablePlaces(activity));
+        assertEquals(0, activityService.getAvailablePlaces(activity));
         assertEquals(
                 List.of("confirmed@example.com"),
                 activityRegistrationService.getConfirmedParticipants(activity.getId())
@@ -283,6 +361,22 @@ class ConcurrentActivityRegistrationIntegrationTest {
                 null
         ));
         return festivalRegistrationRepo.save(new FestivalRegistration(participant, festival));
+    }
+
+    private Activity createActivity(Festival festival, String name, int capacity) {
+        Activity activity = new Activity(
+                null,
+                name,
+                "Cancellation test",
+                "Instructor",
+                "Room 1",
+                LocalDateTime.of(2026, 6, 1, 9, 0),
+                LocalDateTime.of(2026, 6, 1, 10, 0),
+                capacity,
+                null
+        );
+        activity.setFestival(festival);
+        return activityRepo.save(activity);
     }
 
     private Callable<Boolean> attemptRegistration(

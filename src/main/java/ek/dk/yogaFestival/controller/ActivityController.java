@@ -29,7 +29,7 @@ public class ActivityController {
         return activityService.getAllFestivals().stream()
                 .map(activity -> {
                     long confirmedRegistrations = activityService.getConfirmedRegistrationCount(activity.getId());
-                    int availablePlaces = (int) (activity.getCapacity() - confirmedRegistrations);
+                    int availablePlaces = activityService.getAvailablePlaces(activity);
                     return new ActivityResponse(
                             activity.getId(),
                             activity.getName(),
