@@ -9,9 +9,9 @@ import ek.dk.yogaFestival.model.RegistrationStatus;
 import ek.dk.yogaFestival.repository.ActivityRegistrationRepo;
 import ek.dk.yogaFestival.repository.ActivityRepo;
 import ek.dk.yogaFestival.repository.FestivalRegistrationRepo;
+import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -63,7 +63,9 @@ public class ActivityRegistrationService {
                     activityId,
                     RegistrationStatus.CONFIRMED
             );
+            long waitlistedRegistrations = activityRegistrationRepo.countByActivityIdAndStatus(activityId, RegistrationStatus.WAITLISTED);
             RegistrationStatus status = confirmedRegistrations >= activity.getCapacity()
+                    || waitlistedRegistrations > 0
                     ? RegistrationStatus.WAITLISTED
                     : RegistrationStatus.CONFIRMED;
             registrations.add(activityRegistrationRepo.save(
@@ -75,6 +77,15 @@ public class ActivityRegistrationService {
 
     @Transactional(readOnly = true)
     public List<ActivityParticipantResponse> getConfirmedParticipants(Long activityId) {
+        return getParticipantsByStatus(activityId, RegistrationStatus.CONFIRMED);
+    }
+
+    @Transactional(readOnly = true)
+    public List<ActivityParticipantResponse> getCancelledParticipants(Long activityId) {
+        return getParticipantsByStatus(activityId, RegistrationStatus.CANCELLED);
+    }
+
+    private List<ActivityParticipantResponse> getParticipantsByStatus(Long activityId, RegistrationStatus status) {
         if (!activityRepo.existsById(activityId)) {
             throw new IllegalArgumentException("Activity with id " + activityId + " does not exist");
         }
@@ -82,16 +93,11 @@ public class ActivityRegistrationService {
         return activityRegistrationRepo
                 .findAllByActivity_IdAndStatusOrderByFestivalRegistration_Participant_NameAsc(
                         activityId,
-                        RegistrationStatus.CONFIRMED
+                        status
                 )
-                .stream().map(registration -> {
-                    var participant = registration.getFestivalRegistration().getParticipant();
-                    return new ActivityParticipantResponse(
-                            participant.getName(),
-                            participant.getEmail(),
-                            participant.getPhoneNumber()
-                    );
-                }).toList();
+                .stream()
+                .map(this::toParticipantResponse)
+                .toList();
     }
 
     @Transactional(readOnly = true)
@@ -105,18 +111,51 @@ public class ActivityRegistrationService {
                         activityId,
                         RegistrationStatus.WAITLISTED
                 )
-                .stream().map(registration -> {
-                    var participant = registration.getFestivalRegistration().getParticipant();
-                    return new ActivityParticipantResponse(
-                            participant.getName(),
-                            participant.getEmail(),
-                            participant.getPhoneNumber()
-                    );
-                }).toList();
+                .stream()
+                .map(this::toParticipantResponse)
+                .toList();
     }
 
+    @Transactional
+    public void cancel(Long activityId, Long registrationId) {
+        if (activityId == null || registrationId == null) {
+            throw new IllegalArgumentException("Activity ID and registration ID are required");
+        }
 
+        Activity activity = activityRepo.findByIdForUpdate(activityId)
+                .orElseThrow(() -> new IllegalArgumentException(
+                        "Activity with id " + activityId + " does not exist"
+                ));
+        ActivityRegistration registration = activityRegistrationRepo.findById(registrationId)
+                .orElseThrow(() -> new IllegalArgumentException(
+                        "Activity registration with id " + registrationId + " does not exist"
+                ));
 
+        if (!registration.getActivity().getId().equals(activity.getId())) {
+            throw new IllegalArgumentException(
+                    "Activity registration " + registrationId + " does not belong to activity " + activityId
+            );
+        }
+        if (registration.getStatus() == RegistrationStatus.CANCELLED) {
+            return;
+        }
+        if (registration.getStatus() != RegistrationStatus.CONFIRMED) {
+            throw new IllegalArgumentException("Only confirmed registrations can be cancelled");
+        }
+
+        registration.setStatus(RegistrationStatus.CANCELLED);
+    }
+
+    private ActivityParticipantResponse toParticipantResponse(ActivityRegistration registration) {
+        var participant = registration.getFestivalRegistration().getParticipant();
+        return new ActivityParticipantResponse(
+                registration.getId(),
+                registration.getStatus().name(),
+                participant.getName(),
+                participant.getEmail(),
+                participant.getPhoneNumber()
+        );
+    }
     private void validate(ActivityRegistrationRequest request) {
         if (request == null) {
             throw new IllegalArgumentException("Activity registration request is required");

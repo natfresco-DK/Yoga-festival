@@ -91,6 +91,94 @@ class ActivityRegistrationServiceTest {
     }
 
     @Test
+    void shouldKeepNewRegistrationBehindExistingWaitlistWhenCapacityOpens() {
+        Festival festival = mock(Festival.class);
+        FestivalRegistration festivalRegistration = mock(FestivalRegistration.class);
+        Activity activity = mock(Activity.class);
+        prepareRegistration(festival, festivalRegistration, activity, 5L, 10L);
+
+        when(activityRegistrationRepo.countByActivityIdAndStatus(
+                10L, RegistrationStatus.CONFIRMED
+        )).thenReturn(1L);
+        when(activityRegistrationRepo.countByActivityIdAndStatus(
+                10L, RegistrationStatus.WAITLISTED
+        )).thenReturn(1L);
+        when(activityRegistrationRepo.existsByFestivalRegistration_Participant_IdAndActivity_IdAndStatusIn(
+                15L, 10L, java.util.List.of(RegistrationStatus.CONFIRMED, RegistrationStatus.WAITLISTED)
+        )).thenReturn(false);
+        when(activity.getCapacity()).thenReturn(2);
+        when(activityRegistrationRepo.save(any(ActivityRegistration.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        var saved = registrationService.register(
+                new ActivityRegistrationRequest(5L, java.util.List.of(10L))
+        );
+
+        assertEquals(RegistrationStatus.WAITLISTED, saved.get(0).getStatus());
+    }
+
+    @Test
+    void shouldCancelConfirmedRegistration() {
+        Activity activity = mock(Activity.class);
+        ActivityRegistration registration = mock(ActivityRegistration.class);
+        when(activity.getId()).thenReturn(10L);
+        when(activityRepo.findByIdForUpdate(10L)).thenReturn(Optional.of(activity));
+        when(activityRegistrationRepo.findById(20L)).thenReturn(Optional.of(registration));
+        when(registration.getActivity()).thenReturn(activity);
+        when(registration.getStatus()).thenReturn(RegistrationStatus.CONFIRMED);
+
+        registrationService.cancel(10L, 20L);
+
+        verify(registration).setStatus(RegistrationStatus.CANCELLED);
+    }
+
+    @Test
+    void repeatedCancellationDoesNotChangeStatusAgain() {
+        Activity activity = mock(Activity.class);
+        ActivityRegistration registration = mock(ActivityRegistration.class);
+        when(activity.getId()).thenReturn(10L);
+        when(activityRepo.findByIdForUpdate(10L)).thenReturn(Optional.of(activity));
+        when(activityRegistrationRepo.findById(20L)).thenReturn(Optional.of(registration));
+        when(registration.getActivity()).thenReturn(activity);
+        when(registration.getStatus()).thenReturn(RegistrationStatus.CANCELLED);
+
+        registrationService.cancel(10L, 20L);
+
+        verify(registration, never()).setStatus(any());
+    }
+
+    @Test
+    void shouldRejectCancellationForDifferentActivity() {
+        Activity activity = mock(Activity.class);
+        Activity otherActivity = mock(Activity.class);
+        ActivityRegistration registration = mock(ActivityRegistration.class);
+        when(activity.getId()).thenReturn(10L);
+        when(otherActivity.getId()).thenReturn(11L);
+        when(activityRepo.findByIdForUpdate(10L)).thenReturn(Optional.of(activity));
+        when(activityRegistrationRepo.findById(20L)).thenReturn(Optional.of(registration));
+        when(registration.getActivity()).thenReturn(otherActivity);
+
+        assertThrows(IllegalArgumentException.class, () -> registrationService.cancel(10L, 20L));
+
+        verify(registration, never()).setStatus(any());
+    }
+
+    @Test
+    void shouldRejectCancellationOfWaitlistedRegistration() {
+        Activity activity = mock(Activity.class);
+        ActivityRegistration registration = mock(ActivityRegistration.class);
+        when(activity.getId()).thenReturn(10L);
+        when(activityRepo.findByIdForUpdate(10L)).thenReturn(Optional.of(activity));
+        when(activityRegistrationRepo.findById(20L)).thenReturn(Optional.of(registration));
+        when(registration.getActivity()).thenReturn(activity);
+        when(registration.getStatus()).thenReturn(RegistrationStatus.WAITLISTED);
+
+        assertThrows(IllegalArgumentException.class, () -> registrationService.cancel(10L, 20L));
+
+        verify(registration, never()).setStatus(any());
+    }
+
+    @Test
     void shouldRejectParticipantAlreadyOnWaitlistThroughAnotherFestivalRegistration() {
         Festival festival = mock(Festival.class);
         FestivalRegistration festivalRegistration = mock(FestivalRegistration.class);
