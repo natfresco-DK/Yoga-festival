@@ -135,4 +135,55 @@ class ActivityParticipantSecurityIntegrationTest {
                 .andExpect(jsonPath("$[0].status").value("CANCELLED"))
                 .andExpect(jsonPath("$[0].name").value("Admin cancellation test"));
     }
+
+    @Test
+    void adminCanManuallyReserveAndConfirmOnlyAfterAcceptance() throws Exception {
+        Festival festival = festivalRepo.save(new Festival("Manual reservation API festival", 2026));
+        Participant participant = participantRepo.save(new Participant(
+                "Manual reservation test",
+                "manual-reservation@example.com",
+                null
+        ));
+        FestivalRegistration festivalRegistration =
+                festivalRegistrationRepo.save(new FestivalRegistration(participant, festival));
+        Activity activity = new Activity(
+                null,
+                "Manual reservation yoga",
+                "Manual reservation API check",
+                "Instructor",
+                "Room 1",
+                LocalDateTime.now().plusHours(12),
+                LocalDateTime.now().plusHours(13),
+                1,
+                null
+        );
+        activity.setFestival(festival);
+        activity = activityRepo.save(activity);
+        ActivityRegistration waitlisted = activityRegistrationRepo.save(new ActivityRegistration(
+                festivalRegistration, activity, RegistrationStatus.WAITLISTED
+        ));
+
+        mockMvc.perform(post("/api/activities/{activityId}/waitlist/{registrationId}/manual-reserve",
+                        activity.getId(), waitlisted.getId())
+                        .with(user("admin").roles("ADMIN"))
+                        .with(csrf()))
+                .andExpect(status().isOk());
+
+        assertEquals(RegistrationStatus.MANUAL_RESERVED,
+                activityRegistrationRepo.findById(waitlisted.getId()).orElseThrow().getStatus());
+        mockMvc.perform(get("/api/activities/{activityId}/manual-reservations", activity.getId())
+                        .with(user("admin").roles("ADMIN")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].status").value("MANUAL_RESERVED"))
+                .andExpect(jsonPath("$[0].name").value("Manual reservation test"));
+
+        mockMvc.perform(post("/api/activities/{activityId}/manual-reservations/{registrationId}/accept",
+                        activity.getId(), waitlisted.getId())
+                        .with(user("admin").roles("ADMIN"))
+                        .with(csrf()))
+                .andExpect(status().isOk());
+
+        assertEquals(RegistrationStatus.CONFIRMED,
+                activityRegistrationRepo.findById(waitlisted.getId()).orElseThrow().getStatus());
+    }
 }
