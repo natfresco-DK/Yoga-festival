@@ -5,6 +5,7 @@ import ek.dk.yogaFestival.model.Activity;
 import ek.dk.yogaFestival.model.ActivityRegistration;
 import ek.dk.yogaFestival.model.Festival;
 import ek.dk.yogaFestival.model.FestivalRegistration;
+import ek.dk.yogaFestival.model.OfferStatus;
 import ek.dk.yogaFestival.model.Participant;
 import ek.dk.yogaFestival.model.RegistrationStatus;
 import ek.dk.yogaFestival.repository.ActivityRegistrationRepo;
@@ -16,6 +17,8 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -37,6 +40,47 @@ class ActivityRegistrationServiceTest {
 
     @InjectMocks
     private ActivityRegistrationService registrationService;
+
+    @Test
+    void selectsFirstUnreservedWaitlistedRegistrationInRegistrationOrder() {
+        Activity activity = mock(Activity.class);
+        ActivityRegistration first = new ActivityRegistration(null, activity, RegistrationStatus.WAITLISTED);
+        ActivityRegistration second = new ActivityRegistration(null, activity, RegistrationStatus.WAITLISTED);
+        when(activityRepo.findById(10L)).thenReturn(Optional.of(activity));
+        when(activity.getStartTime()).thenReturn(LocalDateTime.now().plusHours(25));
+        when(activityRegistrationRepo.findAllByActivity_IdAndStatusOrderByRegistrationDateAscIdAsc(
+                10L, RegistrationStatus.WAITLISTED
+        )).thenReturn(List.of(first, second));
+
+        var next = registrationService.findNextEligibleWaitlistedParticipant(10L);
+
+        assertEquals(Optional.of(first), next);
+    }
+
+    @Test
+    void doesNotSelectAnotherParticipantWhileAnOfferIsActive() {
+        Activity activity = mock(Activity.class);
+        ActivityRegistration reserved = new ActivityRegistration(null, activity, RegistrationStatus.WAITLISTED);
+        reserved.reserveForOffer();
+        ActivityRegistration next = new ActivityRegistration(null, activity, RegistrationStatus.WAITLISTED);
+        when(activityRepo.findById(10L)).thenReturn(Optional.of(activity));
+        when(activity.getStartTime()).thenReturn(LocalDateTime.now().plusHours(25));
+        when(activityRegistrationRepo.findAllByActivity_IdAndStatusOrderByRegistrationDateAscIdAsc(
+                10L, RegistrationStatus.WAITLISTED
+        )).thenReturn(List.of(reserved, next));
+
+        assertEquals(Optional.empty(), registrationService.findNextEligibleWaitlistedParticipant(10L));
+    }
+
+    @Test
+    void doesNotSelectWaitlistedParticipantWhenActivityStartsWithin24Hours() {
+        Activity activity = mock(Activity.class);
+        when(activityRepo.findById(10L)).thenReturn(Optional.of(activity));
+        when(activity.getStartTime()).thenReturn(LocalDateTime.now().plusHours(23));
+
+        assertEquals(Optional.empty(), registrationService.findNextEligibleWaitlistedParticipant(10L));
+        verifyNoInteractions(activityRegistrationRepo);
+    }
 
     @Test
     void shouldAllowRegistrationForLastAvailablePlace() {

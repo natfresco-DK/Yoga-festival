@@ -5,6 +5,7 @@ import ek.dk.yogaFestival.dto.ActivityRegistrationRequest;
 import ek.dk.yogaFestival.model.Activity;
 import ek.dk.yogaFestival.model.ActivityRegistration;
 import ek.dk.yogaFestival.model.FestivalRegistration;
+import ek.dk.yogaFestival.model.OfferStatus;
 import ek.dk.yogaFestival.model.RegistrationStatus;
 import ek.dk.yogaFestival.repository.ActivityRegistrationRepo;
 import ek.dk.yogaFestival.repository.ActivityRepo;
@@ -16,6 +17,8 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.time.LocalDateTime;
+import java.util.Optional;
 import java.util.Set;
 
 @Service
@@ -114,6 +117,37 @@ public class ActivityRegistrationService {
                 .stream()
                 .map(this::toParticipantResponse)
                 .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public Optional<ActivityRegistration> findNextEligibleWaitlistedParticipant(Long activityId) {
+        if (activityId == null) {
+            throw new IllegalArgumentException("Activity ID is required");
+        }
+
+        Activity activity = activityRepo.findById(activityId)
+                .orElseThrow(() -> new IllegalArgumentException(
+                        "Activity with id " + activityId + " does not exist"
+                ));
+        if (activity.getStartTime().isBefore(LocalDateTime.now().plusHours(24))) {
+            return Optional.empty();
+        }
+
+        List<ActivityRegistration> waitlist =
+                activityRegistrationRepo.findAllByActivity_IdAndStatusOrderByRegistrationDateAscIdAsc(
+                        activityId,
+                        RegistrationStatus.WAITLISTED
+                );
+        boolean hasActiveOffer = waitlist.stream()
+                .anyMatch(registration -> registration.getOfferStatus() == OfferStatus.AWAITING_CONTACT
+                        || registration.getOfferStatus() == OfferStatus.AWAITING_RESPONSE);
+        if (hasActiveOffer) {
+            return Optional.empty();
+        }
+
+        return waitlist.stream()
+                .filter(registration -> registration.getOfferStatus() == OfferStatus.NONE)
+                .findFirst();
     }
 
     @Transactional
