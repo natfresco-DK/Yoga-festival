@@ -60,7 +60,7 @@ public class ActivityService {
     public Activity updateActivity(Long id, ActivityRequest request) {
         validateActivityRequest(request);
 
-        Activity existingActivity = activityRepo.findById(id)
+        Activity existingActivity = activityRepo.findByIdForUpdate(id)
                 .orElseThrow(() -> new IllegalArgumentException("Activity with id " + id + " does not exist"));
 
         long confirmedRegistrations =
@@ -68,10 +68,15 @@ public class ActivityService {
                         id,
                         RegistrationStatus.CONFIRMED
                 );
+        long manuallyReservedPlaces =
+                activityRegistrationRepo.countByActivityIdAndStatus(
+                        id,
+                        RegistrationStatus.MANUAL_RESERVED
+                );
 
-        if (request.capacity() < confirmedRegistrations) {
+        if (request.capacity() < confirmedRegistrations + manuallyReservedPlaces) {
             throw new IllegalArgumentException(
-                    "Capacity cannot be lower than the number of confirmed registrations"
+                    "Capacity cannot be lower than confirmed registrations and manually reserved places"
             );
         }
 
@@ -92,6 +97,10 @@ public class ActivityService {
                 activity.getId(),
                 RegistrationStatus.CONFIRMED
         );
+        long manuallyReservedPlaces = activityRegistrationRepo.countByActivityIdAndStatus(
+                activity.getId(),
+                RegistrationStatus.MANUAL_RESERVED
+        );
         long waitlistedRegistrations = activityRegistrationRepo.countByActivityIdAndStatus(
                 activity.getId(),
                 RegistrationStatus.WAITLISTED
@@ -99,7 +108,14 @@ public class ActivityService {
         if (waitlistedRegistrations > 0) {
             return 0;
         }
-        return Math.max(0, (int) (activity.getCapacity() - confirmedRegistrations));
+        return Math.max(0, (int) (activity.getCapacity() - confirmedRegistrations - manuallyReservedPlaces));
+    }
+
+    public long getManualReservationCount(Long activityId) {
+        return activityRegistrationRepo.countByActivityIdAndStatus(
+                activityId,
+                RegistrationStatus.MANUAL_RESERVED
+        );
     }
 
     private void validateActivityRequest(ActivityRequest request) {
