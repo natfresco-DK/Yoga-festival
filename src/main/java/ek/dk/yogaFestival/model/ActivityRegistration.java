@@ -26,6 +26,14 @@ public class ActivityRegistration {
     @Column(nullable = false, length = 16)
     private RegistrationStatus status;
 
+    @Enumerated(EnumType.STRING)
+    @Column(length = 24)
+    private OfferStatus offerStatus = OfferStatus.NONE;
+
+    private LocalDateTime offerGivenAt;
+
+    private LocalDateTime responseDeadline;
+
     protected ActivityRegistration() {
     }
 
@@ -64,7 +72,38 @@ public class ActivityRegistration {
         return status;
     }
 
+    public OfferStatus getOfferStatus() {
+        return offerStatus == null ? OfferStatus.NONE : offerStatus;
+    }
+
+    public LocalDateTime getOfferGivenAt() {
+        return offerGivenAt;
+    }
+
+    public LocalDateTime getResponseDeadline() {
+        return responseDeadline;
+    }
+
     public void setStatus(RegistrationStatus status) {
         this.status = status;
+    }
+
+    public void reserveForOffer() {
+        if (status != RegistrationStatus.WAITLISTED || getOfferStatus() != OfferStatus.NONE) {
+            throw new IllegalStateException("Only an unreserved waitlisted registration can be reserved");
+        }
+        offerStatus = OfferStatus.AWAITING_CONTACT;
+    }
+
+    public void markOfferAsGiven(LocalDateTime offeredAt) {
+        if (getOfferStatus() != OfferStatus.AWAITING_CONTACT) {
+            throw new IllegalStateException("Only a reservation awaiting contact can be marked as offered");
+        }
+        if (offeredAt == null) {
+            throw new IllegalArgumentException("Offer time is required");
+        }
+        offerGivenAt = offeredAt;
+        responseDeadline = offeredAt.plusHours(24);
+        offerStatus = OfferStatus.AWAITING_RESPONSE;
     }
 }
