@@ -162,6 +162,33 @@ public class ActivityRegistrationService {
         return reserveNextEligibleWaitlistedParticipant(activity);
     }
 
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public void markOfferAsGiven(Long activityId, Long registrationId) {
+        if (activityId == null || registrationId == null) {
+            throw new IllegalArgumentException("Activity ID and registration ID are required");
+        }
+
+        Activity activity = activityRepo.findByIdForUpdate(activityId)
+                .orElseThrow(() -> new IllegalArgumentException(
+                        "Activity with id " + activityId + " does not exist"
+                ));
+        ActivityRegistration registration = activityRegistrationRepo.findById(registrationId)
+                .orElseThrow(() -> new IllegalArgumentException(
+                        "Activity registration with id " + registrationId + " does not exist"
+                ));
+        if (!registration.getActivity().getId().equals(activity.getId())) {
+            throw new IllegalArgumentException(
+                    "Activity registration " + registrationId + " does not belong to activity " + activityId
+            );
+        }
+        if (registration.getStatus() != RegistrationStatus.WAITLISTED
+                || registration.getOfferStatus() != OfferStatus.AWAITING_CONTACT) {
+            throw new IllegalArgumentException("Only a reservation awaiting contact can be marked as offered");
+        }
+
+        registration.markOfferAsGiven(LocalDateTime.now());
+    }
+
     private Optional<ActivityRegistration> reserveNextEligibleWaitlistedParticipant(Activity activity) {
         Long activityId = activity.getId();
         if (activity.getStartTime().isBefore(LocalDateTime.now().plusHours(24))) {

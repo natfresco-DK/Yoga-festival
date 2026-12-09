@@ -96,7 +96,7 @@ public class ActivityRegistration {
     }
 
     public void markOfferAsGiven(LocalDateTime offeredAt) {
-        if (getOfferStatus() != OfferStatus.AWAITING_CONTACT) {
+        if (status != RegistrationStatus.WAITLISTED || getOfferStatus() != OfferStatus.AWAITING_CONTACT) {
             throw new IllegalStateException("Only a reservation awaiting contact can be marked as offered");
         }
         if (offeredAt == null) {
