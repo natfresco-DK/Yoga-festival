@@ -153,6 +153,35 @@ class ActivityRegistrationServiceTest {
     }
 
     @Test
+    void shouldWaitlistPublicRegistrationWhenActiveReservationOccupiesLastPlace() {
+        Festival festival = mock(Festival.class);
+        FestivalRegistration festivalRegistration = mock(FestivalRegistration.class);
+        Activity activity = mock(Activity.class);
+        prepareRegistration(festival, festivalRegistration, activity, 5L, 10L);
+
+        when(activityRegistrationRepo.countByActivityIdAndStatus(10L, RegistrationStatus.CONFIRMED))
+                .thenReturn(1L);
+        when(activityRegistrationRepo.countByActivityIdAndOfferStatusIn(
+                10L,
+                java.util.List.of(OfferStatus.AWAITING_CONTACT, OfferStatus.AWAITING_RESPONSE)
+        )).thenReturn(1L);
+        when(activityRegistrationRepo.countByActivityIdAndStatus(10L, RegistrationStatus.WAITLISTED))
+                .thenReturn(0L);
+        when(activityRegistrationRepo.existsByFestivalRegistration_Participant_IdAndActivity_IdAndStatusIn(
+                15L, 10L, java.util.List.of(RegistrationStatus.CONFIRMED, RegistrationStatus.WAITLISTED)
+        )).thenReturn(false);
+        when(activity.getCapacity()).thenReturn(2);
+        when(activityRegistrationRepo.save(any(ActivityRegistration.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        var saved = registrationService.register(
+                new ActivityRegistrationRequest(5L, java.util.List.of(10L))
+        );
+
+        assertEquals(RegistrationStatus.WAITLISTED, saved.getFirst().getStatus());
+    }
+
+    @Test
     void shouldKeepNewRegistrationBehindExistingWaitlistWhenCapacityOpens() {
         Festival festival = mock(Festival.class);
         FestivalRegistration festivalRegistration = mock(FestivalRegistration.class);

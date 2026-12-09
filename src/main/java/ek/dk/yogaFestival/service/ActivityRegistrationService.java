@@ -66,8 +66,12 @@ public class ActivityRegistrationService {
                     activityId,
                     RegistrationStatus.CONFIRMED
             );
+            long activeReservations = activityRegistrationRepo.countByActivityIdAndOfferStatusIn(
+                    activityId,
+                    List.of(OfferStatus.AWAITING_CONTACT, OfferStatus.AWAITING_RESPONSE)
+            );
             long waitlistedRegistrations = activityRegistrationRepo.countByActivityIdAndStatus(activityId, RegistrationStatus.WAITLISTED);
-            RegistrationStatus status = confirmedRegistrations >= activity.getCapacity()
+            RegistrationStatus status = confirmedRegistrations + activeReservations >= activity.getCapacity()
                     || waitlistedRegistrations > 0
                     ? RegistrationStatus.WAITLISTED
                     : RegistrationStatus.CONFIRMED;
