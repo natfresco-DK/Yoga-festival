@@ -138,16 +138,56 @@ public class ActivityRegistrationService {
                         activityId,
                         RegistrationStatus.WAITLISTED
                 );
-        boolean hasActiveOffer = waitlist.stream()
-                .anyMatch(registration -> registration.getOfferStatus() == OfferStatus.AWAITING_CONTACT
-                        || registration.getOfferStatus() == OfferStatus.AWAITING_RESPONSE);
-        if (hasActiveOffer) {
+        if (hasActiveOffer(waitlist)) {
             return Optional.empty();
         }
 
-        return waitlist.stream()
-                .filter(registration -> registration.getOfferStatus() == OfferStatus.NONE)
-                .findFirst();
+        return findNextUnreserved(waitlist);
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public Optional<ActivityRegistration> reserveNextEligibleWaitlistedParticipant(Long activityId) {
+        if (activityId == null) {
+            throw new IllegalArgumentException("Activity ID is required");
+        }
+
+        Activity activity = activityRepo.findByIdForUpdate(activityId)
+                .orElseThrow(() -> new IllegalArgumentException(
+                        "Activity with id " + activityId + " does not exist"
+                ));
+        return reserveNextEligibleWaitlistedParticipant(activity);
+    }
+
+    private Optional<ActivityRegistration> reserveNextEligibleWaitlistedParticipant(Activity activity) {
+        Long activityId = activity.getId();
+        if (activity.getStartTime().isBefore(LocalDateTime.now().plusHours(24))) {
+            return Optional.empty();
+        }
+
+        long confirmedRegistrations = activityRegistrationRepo.countByActivityIdAndStatus(
+                activityId,
+                RegistrationStatus.CONFIRMED
+        );
+        long activeReservations = activityRegistrationRepo.countByActivityIdAndOfferStatusIn(
+                activityId,
+                List.of(OfferStatus.AWAITING_CONTACT, OfferStatus.AWAITING_RESPONSE)
+        );
+        if (confirmedRegistrations + activeReservations >= activity.getCapacity()) {
+            return Optional.empty();
+        }
+
+        List<ActivityRegistration> waitlist =
+                activityRegistrationRepo.findAllByActivity_IdAndStatusOrderByRegistrationDateAscIdAsc(
+                        activityId,
+                        RegistrationStatus.WAITLISTED
+                );
+        if (hasActiveOffer(waitlist)) {
+            return Optional.empty();
+        }
+
+        Optional<ActivityRegistration> next = findNextUnreserved(waitlist);
+        next.ifPresent(ActivityRegistration::reserveForOffer);
+        return next.map(activityRegistrationRepo::save);
     }
 
     @Transactional
@@ -178,6 +218,7 @@ public class ActivityRegistrationService {
         }
 
         registration.setStatus(RegistrationStatus.CANCELLED);
+        reserveNextEligibleWaitlistedParticipant(activity);
     }
 
     private ActivityParticipantResponse toParticipantResponse(ActivityRegistration registration) {
@@ -190,6 +231,19 @@ public class ActivityRegistrationService {
                 participant.getPhoneNumber()
         );
     }
+
+    private boolean hasActiveOffer(List<ActivityRegistration> waitlist) {
+        return waitlist.stream()
+                .anyMatch(registration -> registration.getOfferStatus() == OfferStatus.AWAITING_CONTACT
+                        || registration.getOfferStatus() == OfferStatus.AWAITING_RESPONSE);
+    }
+
+    private Optional<ActivityRegistration> findNextUnreserved(List<ActivityRegistration> waitlist) {
+        return waitlist.stream()
+                .filter(registration -> registration.getOfferStatus() == OfferStatus.NONE)
+                .findFirst();
+    }
+
     private void validate(ActivityRegistrationRequest request) {
         if (request == null) {
             throw new IllegalArgumentException("Activity registration request is required");

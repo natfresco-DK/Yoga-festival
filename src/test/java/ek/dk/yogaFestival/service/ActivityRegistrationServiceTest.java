@@ -83,6 +83,24 @@ class ActivityRegistrationServiceTest {
     }
 
     @Test
+    void doesNotReserveWhenThereIsNoFreeCapacity() {
+        Activity activity = mock(Activity.class);
+        when(activityRepo.findByIdForUpdate(10L)).thenReturn(Optional.of(activity));
+        when(activity.getId()).thenReturn(10L);
+        when(activity.getStartTime()).thenReturn(LocalDateTime.now().plusHours(25));
+        when(activity.getCapacity()).thenReturn(1);
+        when(activityRegistrationRepo.countByActivityIdAndStatus(10L, RegistrationStatus.CONFIRMED))
+                .thenReturn(1L);
+
+        assertEquals(Optional.empty(), registrationService.reserveNextEligibleWaitlistedParticipant(10L));
+        verify(activityRegistrationRepo, never())
+                .findAllByActivity_IdAndStatusOrderByRegistrationDateAscIdAsc(
+                        10L,
+                        RegistrationStatus.WAITLISTED
+                );
+    }
+
+    @Test
     void shouldAllowRegistrationForLastAvailablePlace() {
         Festival festival = mock(Festival.class);
         FestivalRegistration festivalRegistration = mock(FestivalRegistration.class);
@@ -166,6 +184,7 @@ class ActivityRegistrationServiceTest {
         Activity activity = mock(Activity.class);
         ActivityRegistration registration = mock(ActivityRegistration.class);
         when(activity.getId()).thenReturn(10L);
+        when(activity.getStartTime()).thenReturn(LocalDateTime.now());
         when(activityRepo.findByIdForUpdate(10L)).thenReturn(Optional.of(activity));
         when(activityRegistrationRepo.findById(20L)).thenReturn(Optional.of(registration));
         when(registration.getActivity()).thenReturn(activity);
