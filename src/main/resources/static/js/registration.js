@@ -1,3 +1,5 @@
+import {buildRegistrationResultMessage} from "./registration-result-message.js";
+
 const form = document.querySelector("#registration-form");
 const festivalSelect = document.querySelector("#festivalId");
 const activityOptions = document.querySelector("#activity-options");
@@ -213,12 +215,8 @@ form.addEventListener("submit", async event => {
         }
 
         const activityRegistrations = await activityResponse.json();
-        const hasWaitlistedActivities = activityRegistrations.some(
-            registration => registration.status === "WAITLISTED"
-        );
-        const completionMessage = hasWaitlistedActivities
-            ? "Deltageren er registreret. En eller flere aktiviteter er på venteliste; det er ikke en bekræftet tilmelding."
-            : "Deltageren er registreret og tilmeldt valgte aktiviteter.";
+        const {message: completionMessage, hasWaitlistedActivities} =
+            buildRegistrationResultMessage(activityRegistrations, getActivityName);
         const selectedFestivalId = festivalSelect.value;
         form.reset();
         festivalSelect.value = selectedFestivalId;
@@ -229,7 +227,7 @@ form.addEventListener("submit", async event => {
             console.error("Could not refresh activity availability:", error);
             showMessage(
                 `${completionMessage} Aktivitetsstatus kunne ikke opdateres; genindlæs siden for den aktuelle status.`,
-                !hasWaitlistedActivities
+                true
             );
         }
     } catch (error) {

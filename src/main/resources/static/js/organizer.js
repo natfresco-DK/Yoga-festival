@@ -1,5 +1,6 @@
 const activityList = document.querySelector("#activity-list");
 const participantList = document.querySelector("#participant-list");
+const cancelledList = document.querySelector("#cancelled-list");
 const waitlistList = document.querySelector("#waitlist-list");
 const selectedActivityLabel = document.querySelector("#selected-activity-label");
 const message = document.querySelector("#organizer-message");
@@ -70,14 +71,19 @@ async function loadParticipants(activityId, showLoading = false) {
     const requestId = ++participantRequestId;
     if (showLoading) {
         participantList.replaceChildren("Indlæser deltagere …");
+        cancelledList.replaceChildren("Indlæser afmeldte deltagere …");
         waitlistList.replaceChildren("Indlæser venteliste …");
     }
 
     const encodedActivityId = encodeURIComponent(activityId);
-    const [participants, waitlistedParticipants] = await Promise.all([
+    const [participants, cancelledParticipants, waitlistedParticipants] = await Promise.all([
         fetchJson(
             `/api/activities/${encodedActivityId}/participants`,
             "Deltagerlisten kunne ikke indlæses."
+        ),
+        fetchJson(
+            `/api/activities/${encodedActivityId}/cancelled-participants`,
+            "Listen over afmeldte deltagere kunne ikke indlæses."
         ),
         fetchJson(
             `/api/activities/${encodedActivityId}/waitlist`,
@@ -94,7 +100,16 @@ async function loadParticipants(activityId, showLoading = false) {
         participants,
         "Ingen bekræftede deltagere er tilmeldt denne aktivitet.",
         "Bekræftet plads",
-        "confirmed-status"
+        "confirmed-status",
+        false,
+        true
+    );
+    renderParticipants(
+        cancelledList,
+        cancelledParticipants,
+        "Ingen deltagere har meldt afbud til denne aktivitet.",
+        "Afmeldt",
+        "cancelled-status"
     );
     renderParticipants(
         waitlistList,
@@ -106,7 +121,15 @@ async function loadParticipants(activityId, showLoading = false) {
     );
 }
 
-function renderParticipants(list, participants, emptyMessage, statusLabel, statusClass, showPosition = false) {
+function renderParticipants(
+    list,
+    participants,
+    emptyMessage,
+    statusLabel,
+    statusClass,
+    showPosition = false,
+    allowCancellation = false
+) {
     list.replaceChildren();
     if (participants.length === 0) {
         list.append(emptyMessage);
@@ -142,8 +165,55 @@ function renderParticipants(list, participants, emptyMessage, statusLabel, statu
             card.append(phone);
         }
 
+        if (allowCancellation) {
+            const cancelButton = document.createElement("button");
+            cancelButton.type = "button";
+            cancelButton.className = "btn btn-secondary cancel-registration";
+            cancelButton.textContent = "Registrér afbud";
+            cancelButton.addEventListener("click", () => {
+                cancelRegistration(participant.registrationId, participant.name);
+            });
+            card.append(cancelButton);
+        }
+
         list.append(card);
     });
+}
+
+function getCsrfToken() {
+    const token = document.querySelector('input[name="_csrf"]')?.value;
+    if (!token) {
+        throw new Error("Sikkerhedstoken mangler. Genindlæs siden, og prøv igen.");
+    }
+    return token;
+}
+
+async function cancelRegistration(registrationId, participantName) {
+    if (!window.confirm(`Registrér afbud for ${participantName}?`)) {
+        return;
+    }
+
+    try {
+        clearError();
+        const activityId = encodeURIComponent(selectedActivityId);
+        const encodedRegistrationId = encodeURIComponent(registrationId);
+        const response = await fetch(
+            `/api/activities/${activityId}/participants/${encodedRegistrationId}/cancel`,
+            {
+                method: "POST",
+                headers: {"Content-Type": "application/x-www-form-urlencoded;charset=UTF-8"},
+                body: new URLSearchParams({_csrf: getCsrfToken()})
+            }
+        );
+        if (!response.ok) {
+            throw new Error("Afmeldingen kunne ikke registreres.");
+        }
+        await refreshOverview();
+        clearError();
+    } catch (error) {
+        console.error("Could not cancel activity registration:", error);
+        showError(error.message || "Afmeldingen kunne ikke registreres.");
+    }
 }
 
 async function selectActivity(activityId) {
@@ -174,6 +244,7 @@ async function refreshOverview() {
         selectedActivityId = null;
         selectedActivityLabel.textContent = "Vælg en aktivitet for at se dens deltagere.";
         participantList.replaceChildren("Den valgte aktivitet findes ikke længere.");
+        cancelledList.replaceChildren("Den valgte aktivitet findes ikke længere.");
         waitlistList.replaceChildren("Den valgte aktivitet findes ikke længere.");
         renderActivities();
     }

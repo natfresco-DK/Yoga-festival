@@ -4,6 +4,7 @@ import ek.dk.yogaFestival.dto.ActivityParticipantResponse;
 import ek.dk.yogaFestival.service.ActivityRegistrationService;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
@@ -22,8 +23,21 @@ public class ActivityParticipantController {
         return registrationService.getConfirmedParticipants(activityId);
     }
 
+    @GetMapping("/api/activities/{activityId}/cancelled-participants")
+    public List<ActivityParticipantResponse> getCancelledParticipants(@PathVariable Long activityId) {
+        return registrationService.getCancelledParticipants(activityId);
+    }
+
     @GetMapping("/api/activities/{activityId}/waitlist")
     public List<ActivityParticipantResponse> getWaitlistedParticipants(@PathVariable Long activityId) {
         return registrationService.getWaitlistedParticipants(activityId);
+    }
+
+    @PostMapping("/api/activities/{activityId}/participants/{registrationId}/cancel")
+    public void cancelRegistration(
+            @PathVariable Long activityId,
+            @PathVariable Long registrationId
+    ) {
+        registrationService.cancel(activityId, registrationId);
     }
 }
