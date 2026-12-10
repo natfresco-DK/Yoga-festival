@@ -431,6 +431,11 @@ class ConcurrentActivityRegistrationIntegrationTest {
         activityRegistrationRepo.save(new ActivityRegistration(confirmed, activity, RegistrationStatus.CONFIRMED));
         activityRegistrationRepo.save(new ActivityRegistration(firstWaitlisted, activity, RegistrationStatus.WAITLISTED));
         activityRegistrationRepo.save(new ActivityRegistration(secondWaitlisted, activity, RegistrationStatus.WAITLISTED));
+        var waitlistBeforeReservation =
+                activityRegistrationRepo.findAllByActivity_IdAndStatusOrderByRegistrationDateAscIdAsc(
+                        activityId,
+                        RegistrationStatus.WAITLISTED
+                );
 
         CyclicBarrier startTogether = new CyclicBarrier(2);
         var executor = Executors.newFixedThreadPool(2);
@@ -447,6 +452,14 @@ class ConcurrentActivityRegistrationIntegrationTest {
                     activityId,
                     List.of(OfferStatus.AWAITING_CONTACT, OfferStatus.AWAITING_RESPONSE)
             ));
+            var waitlistAfterReservation =
+                    activityRegistrationRepo.findAllByActivity_IdAndStatusOrderByRegistrationDateAscIdAsc(
+                            activityId,
+                            RegistrationStatus.WAITLISTED
+                    );
+            assertEquals(OfferStatus.AWAITING_CONTACT, waitlistAfterReservation.getFirst().getOfferStatus());
+            assertEquals(OfferStatus.NONE, waitlistAfterReservation.get(1).getOfferStatus());
+            assertEquals(waitlistBeforeReservation.getFirst().getId(), waitlistAfterReservation.getFirst().getId());
         } finally {
             executor.shutdownNow();
         }
