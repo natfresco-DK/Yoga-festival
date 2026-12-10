@@ -21,7 +21,11 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/participants/registrations","/api/activity-registrations").permitAll()
                         .requestMatchers("/activities", "/organizer", "/js/activities.js", "/js/organizer.js",
                                 "/api/activities/*/participants", "/api/activities/*/cancelled-participants",
-                                "/api/activities/*/participants/*/cancel", "/api/activities/*/waitlist")
+                                "/api/activities/*/participants/*/cancel", "/api/activities/*/waitlist",
+                                "/api/activities/*/manual-pending-participants",
+                                "/api/activities/*/waitlist/*/manual-reservation",
+                                "/api/activities/*/participants/*/manual-confirm",
+                                "/api/activities/*/participants/*/manual-release")
                         .hasRole("ADMIN")
                         .requestMatchers(HttpMethod.POST, "/api/activities").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.PUT, "/api/activities/**").hasRole("ADMIN")
