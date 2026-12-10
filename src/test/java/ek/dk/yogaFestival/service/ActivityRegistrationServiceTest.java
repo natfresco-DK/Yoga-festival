@@ -48,6 +48,8 @@ class ActivityRegistrationServiceTest {
         ActivityRegistration second = new ActivityRegistration(null, activity, RegistrationStatus.WAITLISTED);
         when(activityRepo.findById(10L)).thenReturn(Optional.of(activity));
         when(activity.getStartTime()).thenReturn(LocalDateTime.now().plusHours(25));
+        when(activity.getId()).thenReturn(10L);
+        when(activity.getCapacity()).thenReturn(1);
         when(activityRegistrationRepo.findAllByActivity_IdAndStatusOrderByRegistrationDateAscIdAsc(
                 10L, RegistrationStatus.WAITLISTED
         )).thenReturn(List.of(first, second));
@@ -65,6 +67,8 @@ class ActivityRegistrationServiceTest {
         ActivityRegistration next = new ActivityRegistration(null, activity, RegistrationStatus.WAITLISTED);
         when(activityRepo.findById(10L)).thenReturn(Optional.of(activity));
         when(activity.getStartTime()).thenReturn(LocalDateTime.now().plusHours(25));
+        when(activity.getId()).thenReturn(10L);
+        when(activity.getCapacity()).thenReturn(1);
         when(activityRegistrationRepo.findAllByActivity_IdAndStatusOrderByRegistrationDateAscIdAsc(
                 10L, RegistrationStatus.WAITLISTED
         )).thenReturn(List.of(reserved, next));
@@ -80,6 +84,24 @@ class ActivityRegistrationServiceTest {
 
         assertEquals(Optional.empty(), registrationService.findNextEligibleWaitlistedParticipant(10L));
         verifyNoInteractions(activityRegistrationRepo);
+    }
+
+    @Test
+    void doesNotSelectWaitlistedParticipantWhenCapacityIsOccupied() {
+        Activity activity = mock(Activity.class);
+        when(activityRepo.findById(10L)).thenReturn(Optional.of(activity));
+        when(activity.getStartTime()).thenReturn(LocalDateTime.now().plusHours(25));
+        when(activity.getId()).thenReturn(10L);
+        when(activity.getCapacity()).thenReturn(1);
+        when(activityRegistrationRepo.countByActivityIdAndStatus(10L, RegistrationStatus.CONFIRMED))
+                .thenReturn(1L);
+
+        assertEquals(Optional.empty(), registrationService.findNextEligibleWaitlistedParticipant(10L));
+        verify(activityRegistrationRepo, never())
+                .findAllByActivity_IdAndStatusOrderByRegistrationDateAscIdAsc(
+                        10L,
+                        RegistrationStatus.WAITLISTED
+                );
     }
 
     @Test

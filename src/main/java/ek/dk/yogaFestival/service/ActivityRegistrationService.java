@@ -136,6 +136,9 @@ public class ActivityRegistrationService {
         if (activity.getStartTime().isBefore(LocalDateTime.now().plusHours(24))) {
             return Optional.empty();
         }
+        if (!hasAvailableCapacity(activity)) {
+            return Optional.empty();
+        }
 
         List<ActivityRegistration> waitlist =
                 activityRegistrationRepo.findAllByActivity_IdAndStatusOrderByRegistrationDateAscIdAsc(
@@ -194,16 +197,7 @@ public class ActivityRegistrationService {
         if (activity.getStartTime().isBefore(LocalDateTime.now().plusHours(24))) {
             return Optional.empty();
         }
-
-        long confirmedRegistrations = activityRegistrationRepo.countByActivityIdAndStatus(
-                activityId,
-                RegistrationStatus.CONFIRMED
-        );
-        long activeReservations = activityRegistrationRepo.countByActivityIdAndOfferStatusIn(
-                activityId,
-                List.of(OfferStatus.AWAITING_CONTACT, OfferStatus.AWAITING_RESPONSE)
-        );
-        if (confirmedRegistrations + activeReservations >= activity.getCapacity()) {
+        if (!hasAvailableCapacity(activity)) {
             return Optional.empty();
         }
 
@@ -219,6 +213,18 @@ public class ActivityRegistrationService {
         Optional<ActivityRegistration> next = findNextUnreserved(waitlist);
         next.ifPresent(ActivityRegistration::reserveForOffer);
         return next.map(activityRegistrationRepo::save);
+    }
+
+    private boolean hasAvailableCapacity(Activity activity) {
+        long confirmedRegistrations = activityRegistrationRepo.countByActivityIdAndStatus(
+                activity.getId(),
+                RegistrationStatus.CONFIRMED
+        );
+        long activeReservations = activityRegistrationRepo.countByActivityIdAndOfferStatusIn(
+                activity.getId(),
+                List.of(OfferStatus.AWAITING_CONTACT, OfferStatus.AWAITING_RESPONSE)
+        );
+        return confirmedRegistrations + activeReservations < activity.getCapacity();
     }
 
     @Transactional
