@@ -112,6 +112,19 @@ function showMessage(text, isError = false) {
     message.hidden = false;
 }
 
+function getCsrfToken() {
+    const token = document.querySelector('input[name="_csrf"]')?.value;
+    if (!token) {
+        throw new Error("Sikkerhedstoken mangler. Genindlæs siden, og prøv igen.");
+    }
+    return token;
+}
+
+function addCsrfToken(url) {
+    const separator = url.includes("?") ? "&" : "?";
+    return `${url}${separator}${new URLSearchParams({_csrf: getCsrfToken()})}`;
+}
+
 form.addEventListener("submit", async (event) => {
         event.preventDefault();
 
@@ -129,7 +142,7 @@ form.addEventListener("submit", async (event) => {
             festivalId: 1 //sat som 1 indtil vi laver funktionalitet der styrer festivaller
         };
 
-        const response = await fetch("/api/activities", {
+        const response = await fetch(addCsrfToken("/api/activities"), {
                 method: "POST",
                 headers: {"Content-Type": "application/json"},
                 body: JSON.stringify(activity)
@@ -169,7 +182,7 @@ editForm.addEventListener("submit", async (event) => {
         };
 
         try {
-            const response = await fetch(`/api/activities/${selectedActivity.id}`, {
+            const response = await fetch(addCsrfToken(`/api/activities/${selectedActivity.id}`), {
                     method: "PUT",
                     headers: {"Content-Type": "application/json"},
                     body: JSON.stringify(updatedActivity)
@@ -193,4 +206,3 @@ editForm.addEventListener("submit", async (event) => {
 );
 
 loadActivities();
-

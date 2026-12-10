@@ -5,6 +5,7 @@ import ek.dk.yogaFestival.dto.ActivityRegistrationRequest;
 import ek.dk.yogaFestival.model.Activity;
 import ek.dk.yogaFestival.model.ActivityRegistration;
 import ek.dk.yogaFestival.model.FestivalRegistration;
+import ek.dk.yogaFestival.model.OfferStatus;
 import ek.dk.yogaFestival.model.RegistrationStatus;
 import ek.dk.yogaFestival.repository.ActivityRegistrationRepo;
 import ek.dk.yogaFestival.repository.ActivityRepo;
@@ -16,6 +17,8 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.time.LocalDateTime;
+import java.util.Optional;
 import java.util.Set;
 
 @Service
@@ -52,7 +55,7 @@ public class ActivityRegistrationService {
             if (activityRegistrationRepo.existsByFestivalRegistration_Participant_IdAndActivity_IdAndStatusIn(
                     festivalRegistration.getParticipant().getId(),
                     activityId,
-                    List.of(RegistrationStatus.CONFIRMED, RegistrationStatus.WAITLISTED, RegistrationStatus.MANUAL_RESERVED)
+                    List.of(RegistrationStatus.CONFIRMED, RegistrationStatus.WAITLISTED)
             )) {
                 throw new IllegalArgumentException(
                         "Participant is already registered for activity " + activityId
@@ -63,12 +66,12 @@ public class ActivityRegistrationService {
                     activityId,
                     RegistrationStatus.CONFIRMED
             );
-            long manuallyReservedPlaces = activityRegistrationRepo.countByActivityIdAndStatus(
+            long activeReservations = activityRegistrationRepo.countByActivityIdAndOfferStatusIn(
                     activityId,
-                    RegistrationStatus.MANUAL_RESERVED
+                    List.of(OfferStatus.AWAITING_CONTACT, OfferStatus.AWAITING_RESPONSE)
             );
             long waitlistedRegistrations = activityRegistrationRepo.countByActivityIdAndStatus(activityId, RegistrationStatus.WAITLISTED);
-            RegistrationStatus status = confirmedRegistrations + manuallyReservedPlaces >= activity.getCapacity()
+            RegistrationStatus status = confirmedRegistrations + activeReservations >= activity.getCapacity()
                     || waitlistedRegistrations > 0
                     ? RegistrationStatus.WAITLISTED
                     : RegistrationStatus.CONFIRMED;
@@ -121,89 +124,107 @@ public class ActivityRegistrationService {
     }
 
     @Transactional(readOnly = true)
-    public List<ActivityParticipantResponse> getManualReservations(Long activityId) {
-        if (!activityRepo.existsById(activityId)) {
-            throw new IllegalArgumentException("Activity with id " + activityId + " does not exist");
-        }
-
-        return activityRegistrationRepo
-                .findAllByActivity_IdAndStatusOrderByRegistrationDateAscIdAsc(
-                        activityId,
-                        RegistrationStatus.MANUAL_RESERVED
-                )
-                .stream()
-                .map(this::toParticipantResponse)
-                .toList();
-    }
-
-    @Transactional
-    public void manuallyReserveWaitlistedPlace(Long activityId, Long registrationId) {
-        Activity activity = lockActivity(activityId);
-        ActivityRegistration registration = findRegistration(activityId, registrationId, activity);
-        if (registration.getStatus() != RegistrationStatus.WAITLISTED) {
-            throw new IllegalArgumentException("Only a waitlisted participant can be manually assigned");
-        }
-
-        long occupiedPlaces = countByStatus(activityId, RegistrationStatus.CONFIRMED)
-                + countByStatus(activityId, RegistrationStatus.MANUAL_RESERVED);
-        if (occupiedPlaces >= activity.getCapacity()) {
-            throw new IllegalArgumentException("No unreserved place is available for this activity");
-        }
-
-        registration.setStatus(RegistrationStatus.MANUAL_RESERVED);
-    }
-
-    @Transactional
-    public void confirmManualReservation(Long activityId, Long registrationId) {
-        Activity activity = lockActivity(activityId);
-        ActivityRegistration registration = findRegistration(activityId, registrationId, activity);
-        if (registration.getStatus() != RegistrationStatus.MANUAL_RESERVED) {
-            throw new IllegalArgumentException("Only a manually reserved place can be confirmed");
-        }
-
-        registration.setStatus(RegistrationStatus.CONFIRMED);
-    }
-
-    @Transactional
-    public void releaseManualReservation(Long activityId, Long registrationId) {
-        Activity activity = lockActivity(activityId);
-        ActivityRegistration registration = findRegistration(activityId, registrationId, activity);
-        if (registration.getStatus() != RegistrationStatus.MANUAL_RESERVED) {
-            throw new IllegalArgumentException("Only a manually reserved place can be released");
-        }
-
-        registration.setStatus(RegistrationStatus.WAITLISTED);
-    }
-
-    private Activity lockActivity(Long activityId) {
+    public Optional<ActivityRegistration> findNextEligibleWaitlistedParticipant(Long activityId) {
         if (activityId == null) {
             throw new IllegalArgumentException("Activity ID is required");
         }
-        return activityRepo.findByIdForUpdate(activityId)
+
+        Activity activity = activityRepo.findById(activityId)
                 .orElseThrow(() -> new IllegalArgumentException(
                         "Activity with id " + activityId + " does not exist"
                 ));
+        if (activity.getStartTime().isBefore(LocalDateTime.now().plusHours(24))) {
+            return Optional.empty();
+        }
+        if (!hasAvailableCapacity(activity)) {
+            return Optional.empty();
+        }
+
+        List<ActivityRegistration> waitlist =
+                activityRegistrationRepo.findAllByActivity_IdAndStatusOrderByRegistrationDateAscIdAsc(
+                        activityId,
+                        RegistrationStatus.WAITLISTED
+                );
+        if (hasActiveOffer(waitlist)) {
+            return Optional.empty();
+        }
+
+        return findNextUnreserved(waitlist);
     }
 
-    private ActivityRegistration findRegistration(Long activityId, Long registrationId, Activity activity) {
-        if (registrationId == null) {
-            throw new IllegalArgumentException("Registration ID is required");
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public Optional<ActivityRegistration> reserveNextEligibleWaitlistedParticipant(Long activityId) {
+        if (activityId == null) {
+            throw new IllegalArgumentException("Activity ID is required");
         }
+
+        Activity activity = activityRepo.findByIdForUpdate(activityId)
+                .orElseThrow(() -> new IllegalArgumentException(
+                        "Activity with id " + activityId + " does not exist"
+                ));
+        return reserveNextEligibleWaitlistedParticipant(activity);
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public void markOfferAsGiven(Long activityId, Long registrationId) {
+        if (activityId == null || registrationId == null) {
+            throw new IllegalArgumentException("Activity ID and registration ID are required");
+        }
+
+        Activity activity = activityRepo.findByIdForUpdate(activityId)
+                .orElseThrow(() -> new IllegalArgumentException(
+                        "Activity with id " + activityId + " does not exist"
+                ));
         ActivityRegistration registration = activityRegistrationRepo.findById(registrationId)
                 .orElseThrow(() -> new IllegalArgumentException(
                         "Activity registration with id " + registrationId + " does not exist"
                 ));
-        if (!registration.getActivity().getId().equals(activityId)
-                || !registration.getActivity().getId().equals(activity.getId())) {
+        if (!registration.getActivity().getId().equals(activity.getId())) {
             throw new IllegalArgumentException(
                     "Activity registration " + registrationId + " does not belong to activity " + activityId
             );
         }
-        return registration;
+        if (registration.getStatus() != RegistrationStatus.WAITLISTED
+                || registration.getOfferStatus() != OfferStatus.AWAITING_CONTACT) {
+            throw new IllegalArgumentException("Only a reservation awaiting contact can be marked as offered");
+        }
+
+        registration.markOfferAsGiven(LocalDateTime.now());
     }
 
-    private long countByStatus(Long activityId, RegistrationStatus status) {
-        return activityRegistrationRepo.countByActivityIdAndStatus(activityId, status);
+    private Optional<ActivityRegistration> reserveNextEligibleWaitlistedParticipant(Activity activity) {
+        Long activityId = activity.getId();
+        if (activity.getStartTime().isBefore(LocalDateTime.now().plusHours(24))) {
+            return Optional.empty();
+        }
+        if (!hasAvailableCapacity(activity)) {
+            return Optional.empty();
+        }
+
+        List<ActivityRegistration> waitlist =
+                activityRegistrationRepo.findAllByActivity_IdAndStatusOrderByRegistrationDateAscIdAsc(
+                        activityId,
+                        RegistrationStatus.WAITLISTED
+                );
+        if (hasActiveOffer(waitlist)) {
+            return Optional.empty();
+        }
+
+        Optional<ActivityRegistration> next = findNextUnreserved(waitlist);
+        next.ifPresent(ActivityRegistration::reserveForOffer);
+        return next.map(activityRegistrationRepo::save);
+    }
+
+    private boolean hasAvailableCapacity(Activity activity) {
+        long confirmedRegistrations = activityRegistrationRepo.countByActivityIdAndStatus(
+                activity.getId(),
+                RegistrationStatus.CONFIRMED
+        );
+        long activeReservations = activityRegistrationRepo.countByActivityIdAndOfferStatusIn(
+                activity.getId(),
+                List.of(OfferStatus.AWAITING_CONTACT, OfferStatus.AWAITING_RESPONSE)
+        );
+        return confirmedRegistrations + activeReservations < activity.getCapacity();
     }
 
     @Transactional
@@ -234,6 +255,7 @@ public class ActivityRegistrationService {
         }
 
         registration.setStatus(RegistrationStatus.CANCELLED);
+        reserveNextEligibleWaitlistedParticipant(activity);
     }
 
     private ActivityParticipantResponse toParticipantResponse(ActivityRegistration registration) {
@@ -243,9 +265,25 @@ public class ActivityRegistrationService {
                 registration.getStatus().name(),
                 participant.getName(),
                 participant.getEmail(),
-                participant.getPhoneNumber()
+                participant.getPhoneNumber(),
+                registration.getOfferStatus().name(),
+                registration.getOfferGivenAt(),
+                registration.getResponseDeadline()
         );
     }
+
+    private boolean hasActiveOffer(List<ActivityRegistration> waitlist) {
+        return waitlist.stream()
+                .anyMatch(registration -> registration.getOfferStatus() == OfferStatus.AWAITING_CONTACT
+                        || registration.getOfferStatus() == OfferStatus.AWAITING_RESPONSE);
+    }
+
+    private Optional<ActivityRegistration> findNextUnreserved(List<ActivityRegistration> waitlist) {
+        return waitlist.stream()
+                .filter(registration -> registration.getOfferStatus() == OfferStatus.NONE)
+                .findFirst();
+    }
+
     private void validate(ActivityRegistrationRequest request) {
         if (request == null) {
             throw new IllegalArgumentException("Activity registration request is required");
