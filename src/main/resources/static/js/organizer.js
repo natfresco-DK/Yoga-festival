@@ -175,8 +175,19 @@ function renderParticipants(
         card.className = "participant-card";
 
         const status = document.createElement("span");
+        const displayedStatus = showPosition
+            ? ({
+                AWAITING_CONTACT: "Afventer kontakt",
+                AWAITING_RESPONSE: "Afventer svar"
+            }[participant.offerStatus] || statusLabel)
+            : statusLabel;
         status.className = `participant-status ${statusClass}`;
-        status.textContent = statusLabel;
+        if (showPosition && participant.offerStatus === "AWAITING_CONTACT") {
+            status.classList.add("offer-contact-status");
+        } else if (showPosition && participant.offerStatus === "AWAITING_RESPONSE") {
+            status.classList.add("offer-response-status");
+        }
+        status.textContent = displayedStatus;
         card.append(status);
 
         if (showPosition) {
@@ -184,6 +195,20 @@ function renderParticipants(
             position.className = "waitlist-position";
             position.textContent = `Plads ${index + 1} på ventelisten`;
             card.append(position);
+        }
+
+        if (showPosition && participant.offerStatus === "AWAITING_CONTACT") {
+            const reservation = document.createElement("p");
+            reservation.className = "offer-pending";
+            reservation.textContent = "Reserveret · afventer kontakt";
+            card.append(reservation);
+        } else if (showPosition && participant.offerStatus === "AWAITING_RESPONSE") {
+            const offered = document.createElement("p");
+            offered.className = "offer-deadline";
+            offered.textContent = participant.responseDeadline
+                ? `Tilbud givet ${formatDateTime(participant.offerGivenAt)} · svarfrist ${formatDateTime(participant.responseDeadline)}`
+                : "Tilbud givet · svar afventes";
+            card.append(offered);
         }
 
         const name = document.createElement("h3");
@@ -210,7 +235,7 @@ function renderParticipants(
             card.append(cancelButton);
         }
 
-        if (showPosition && selectedActivityId) {
+        if (showPosition && ["NONE", "AWAITING_CONTACT"].includes(participant.offerStatus)) {
             const assignButton = document.createElement("button");
             assignButton.type = "button";
             assignButton.className = "btn btn-secondary";
@@ -219,10 +244,23 @@ function renderParticipants(
                 updateManualReservation(
                     participant.registrationId,
                     "manual-reserve",
-                    `Tildel en manuelt reserveret plads til ${participant.name}?`
+                    participant.offerStatus === "AWAITING_CONTACT"
+                        ? `Erstat det endnu ikke afgivne standardtilbud til ${participant.name} med en manuel reservation?`
+                        : `Tildel en manuelt reserveret plads til ${participant.name}?`
                 );
             });
             card.append(assignButton);
+        }
+
+        if (showPosition && participant.offerStatus === "AWAITING_CONTACT") {
+            const offerButton = document.createElement("button");
+            offerButton.type = "button";
+            offerButton.className = "btn btn-secondary";
+            offerButton.textContent = "Registrér tilbud som givet";
+            offerButton.addEventListener("click", () => {
+                markOfferAsGiven(participant.registrationId, participant.name);
+            });
+            card.append(offerButton);
         }
 
         list.append(card);
@@ -341,6 +379,34 @@ async function updateManualReservation(registrationId, action, confirmation) {
     } catch (error) {
         console.error("Could not update manual activity reservation:", error);
         showError(error.message || "Den manuelle pladshåndtering kunne ikke gennemføres.");
+    }
+}
+
+async function markOfferAsGiven(registrationId, participantName) {
+    if (!await confirmAction(`Har du kontaktet ${participantName} og givet tilbuddet?`, "Registrér tilbud")) {
+        return;
+    }
+
+    try {
+        clearError();
+        const activityId = encodeURIComponent(selectedActivityId);
+        const encodedRegistrationId = encodeURIComponent(registrationId);
+        const response = await fetch(
+            `/api/activities/${activityId}/participants/${encodedRegistrationId}/offer-given`,
+            {
+                method: "POST",
+                headers: {"Content-Type": "application/x-www-form-urlencoded;charset=UTF-8"},
+                body: new URLSearchParams({_csrf: getCsrfToken()})
+            }
+        );
+        if (!response.ok) {
+            throw new Error("Tilbuddet kunne ikke registreres.");
+        }
+        await refreshOverview();
+        clearError();
+    } catch (error) {
+        console.error("Could not register that the offer was given:", error);
+        showError(error.message || "Tilbuddet kunne ikke registreres.");
     }
 }
 

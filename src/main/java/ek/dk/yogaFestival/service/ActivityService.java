@@ -3,6 +3,7 @@ package ek.dk.yogaFestival.service;
 import ek.dk.yogaFestival.dto.ActivityRequest;
 import ek.dk.yogaFestival.model.Activity;
 import ek.dk.yogaFestival.model.Festival;
+import ek.dk.yogaFestival.model.OfferStatus;
 import ek.dk.yogaFestival.model.RegistrationStatus;
 import ek.dk.yogaFestival.repository.ActivityRegistrationRepo;
 import ek.dk.yogaFestival.repository.ActivityRepo;
@@ -63,20 +64,11 @@ public class ActivityService {
         Activity existingActivity = activityRepo.findByIdForUpdate(id)
                 .orElseThrow(() -> new IllegalArgumentException("Activity with id " + id + " does not exist"));
 
-        long confirmedRegistrations =
-                activityRegistrationRepo.countByActivityIdAndStatus(
-                        id,
-                        RegistrationStatus.CONFIRMED
-                );
-        long manuallyReservedPlaces =
-                activityRegistrationRepo.countByActivityIdAndStatus(
-                        id,
-                        RegistrationStatus.MANUAL_RESERVED
-                );
+        long occupiedPlaces = getOccupiedPlaces(id);
 
-        if (request.capacity() < confirmedRegistrations + manuallyReservedPlaces) {
+        if (request.capacity() < occupiedPlaces) {
             throw new IllegalArgumentException(
-                    "Capacity cannot be lower than confirmed registrations and manually reserved places"
+                    "Capacity cannot be lower than confirmed registrations and active reservations"
             );
         }
 
@@ -93,14 +85,7 @@ public class ActivityService {
     }
 
     public int getAvailablePlaces(Activity activity) {
-        long confirmedRegistrations = activityRegistrationRepo.countByActivityIdAndStatus(
-                activity.getId(),
-                RegistrationStatus.CONFIRMED
-        );
-        long manuallyReservedPlaces = activityRegistrationRepo.countByActivityIdAndStatus(
-                activity.getId(),
-                RegistrationStatus.MANUAL_RESERVED
-        );
+        long occupiedPlaces = getOccupiedPlaces(activity.getId());
         long waitlistedRegistrations = activityRegistrationRepo.countByActivityIdAndStatus(
                 activity.getId(),
                 RegistrationStatus.WAITLISTED
@@ -108,7 +93,7 @@ public class ActivityService {
         if (waitlistedRegistrations > 0) {
             return 0;
         }
-        return Math.max(0, (int) (activity.getCapacity() - confirmedRegistrations - manuallyReservedPlaces));
+        return Math.max(0, (int) (activity.getCapacity() - occupiedPlaces));
     }
 
     public long getManualReservationCount(Long activityId) {
@@ -116,6 +101,22 @@ public class ActivityService {
                 activityId,
                 RegistrationStatus.MANUAL_RESERVED
         );
+    }
+
+    private long getOccupiedPlaces(Long activityId) {
+        long confirmedRegistrations = activityRegistrationRepo.countByActivityIdAndStatus(
+                activityId,
+                RegistrationStatus.CONFIRMED
+        );
+        long manuallyReservedPlaces = activityRegistrationRepo.countByActivityIdAndStatus(
+                activityId,
+                RegistrationStatus.MANUAL_RESERVED
+        );
+        long activeReservations = activityRegistrationRepo.countByActivityIdAndOfferStatusIn(
+                activityId,
+                List.of(OfferStatus.AWAITING_CONTACT, OfferStatus.AWAITING_RESPONSE)
+        );
+        return confirmedRegistrations + manuallyReservedPlaces + activeReservations;
     }
 
     private void validateActivityRequest(ActivityRequest request) {

@@ -493,6 +493,29 @@ h1 {
     background: #e8f1fa;
 }
 
+.offer-pending,
+.offer-deadline {
+    font-weight: 600;
+}
+
+.offer-pending {
+    color: #76500a;
+}
+
+.offer-deadline {
+    color: var(--primary);
+}
+
+.offer-contact-status {
+    color: #76500a;
+    background: #fff3d6;
+}
+
+.offer-response-status {
+    color: #175c43;
+    background: #eaf5ee;
+}
+
 .cancelled-status {
     color: #842e2e;
     background: #fbeaea;

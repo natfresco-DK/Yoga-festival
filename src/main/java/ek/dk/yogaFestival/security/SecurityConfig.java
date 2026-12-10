@@ -25,7 +25,8 @@ public class SecurityConfig {
                                 "/api/activities/*/manual-reservations",
                                 "/api/activities/*/waitlist/*/manual-reserve",
                                 "/api/activities/*/manual-reservations/*/accept",
-                                "/api/activities/*/manual-reservations/*/release")
+                                "/api/activities/*/manual-reservations/*/release",
+                                "/api/activities/*/participants/*/offer-given")
                         .hasRole("ADMIN")
                         .requestMatchers(HttpMethod.POST, "/api/activities").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.PUT, "/api/activities/**").hasRole("ADMIN")
