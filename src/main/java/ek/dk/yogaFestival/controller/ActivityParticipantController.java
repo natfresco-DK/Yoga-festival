@@ -33,6 +33,35 @@ public class ActivityParticipantController {
         return registrationService.getWaitlistedParticipants(activityId);
     }
 
+    @GetMapping("/api/activities/{activityId}/manual-reservations")
+    public List<ActivityParticipantResponse> getManualReservations(@PathVariable Long activityId) {
+        return registrationService.getManualReservations(activityId);
+    }
+
+    @PostMapping("/api/activities/{activityId}/waitlist/{registrationId}/manual-reserve")
+    public void manuallyReserveWaitlistedPlace(
+            @PathVariable Long activityId,
+            @PathVariable Long registrationId
+    ) {
+        registrationService.manuallyReserveWaitlistedPlace(activityId, registrationId);
+    }
+
+    @PostMapping("/api/activities/{activityId}/manual-reservations/{registrationId}/accept")
+    public void confirmManualReservation(
+            @PathVariable Long activityId,
+            @PathVariable Long registrationId
+    ) {
+        registrationService.confirmManualReservation(activityId, registrationId);
+    }
+
+    @PostMapping("/api/activities/{activityId}/manual-reservations/{registrationId}/release")
+    public void releaseManualReservation(
+            @PathVariable Long activityId,
+            @PathVariable Long registrationId
+    ) {
+        registrationService.releaseManualReservation(activityId, registrationId);
+    }
+
     @PostMapping("/api/activities/{activityId}/participants/{registrationId}/cancel")
     public void cancelRegistration(
             @PathVariable Long activityId,

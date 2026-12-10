@@ -14,6 +14,7 @@ public record ActivityResponse(
         String itemsToBring,
         Long festivalId,
         Long confirmedRegistrations,
+        Long manualReservations,
         Integer availablePlaces
 ) {
 }

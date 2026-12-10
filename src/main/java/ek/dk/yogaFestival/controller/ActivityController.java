@@ -42,6 +42,7 @@ public class ActivityController {
                             activity.getItemsToBring(),
                             activity.getFestival().getId(),
                             confirmedRegistrations,
+                            activityService.getManualReservationCount(activity.getId()),
                             availablePlaces
                     );
                 }).toList();
