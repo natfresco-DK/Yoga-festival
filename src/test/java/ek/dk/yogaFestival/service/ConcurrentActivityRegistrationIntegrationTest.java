@@ -361,6 +361,7 @@ class ConcurrentActivityRegistrationIntegrationTest {
         FestivalRegistration confirmed = createFestivalRegistration(festival, "reservation-confirmed");
         FestivalRegistration firstWaitlisted = createFestivalRegistration(festival, "reservation-first");
         FestivalRegistration secondWaitlisted = createFestivalRegistration(festival, "reservation-second");
+        FestivalRegistration publicRegistrant = createFestivalRegistration(festival, "reservation-public");
         Activity activity = new Activity(
                 null,
                 "Reservation Yoga",
@@ -394,15 +395,21 @@ class ConcurrentActivityRegistrationIntegrationTest {
                 ).getFirst();
         activityRegistrationService.cancel(activity.getId(), confirmedRegistration.getId());
 
+        var publicRegistration = activityRegistrationService.register(new ActivityRegistrationRequest(
+                publicRegistrant.getId(),
+                List.of(activity.getId())
+        )).getFirst();
         ActivityRegistration reservation =
                 activityRegistrationRepo.findById(expectedFirst.getId()).orElseThrow();
 
+        assertEquals(RegistrationStatus.WAITLISTED, publicRegistration.getStatus());
         assertEquals(OfferStatus.AWAITING_CONTACT, reservation.getOfferStatus());
         assertEquals(expectedFirst.getId(), reservation.getId());
         assertEquals(1L, activityRegistrationRepo.countByActivityIdAndOfferStatusIn(
                 activity.getId(),
                 List.of(OfferStatus.AWAITING_CONTACT, OfferStatus.AWAITING_RESPONSE)
         ));
+        assertEquals(0, activityService.getAvailablePlaces(activity));
         assertTrue(activityRegistrationService
                 .reserveNextEligibleWaitlistedParticipant(activity.getId()).isEmpty());
     }
