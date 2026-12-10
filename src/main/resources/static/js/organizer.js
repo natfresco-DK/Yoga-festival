@@ -5,6 +5,12 @@ const waitlistList = document.querySelector("#waitlist-list");
 const reservationList = document.querySelector("#reservation-list");
 const selectedActivityLabel = document.querySelector("#selected-activity-label");
 const message = document.querySelector("#organizer-message");
+const confirmationDialog = document.querySelector("#organizer-confirmation-dialog");
+const confirmationMessage = document.querySelector("#organizer-confirmation-message");
+const confirmationCancelButton = document.querySelector("#organizer-confirmation-cancel");
+const confirmationAcceptButton = document.querySelector("#organizer-confirmation-accept");
+confirmationCancelButton.addEventListener("click", () => confirmationDialog.close("cancel"));
+confirmationAcceptButton.addEventListener("click", () => confirmationDialog.close("confirm"));
 
 const refreshIntervalMs = 15000;
 let activities = [];
@@ -20,6 +26,20 @@ function showError(text) {
 function clearError() {
     message.textContent = "";
     message.hidden = true;
+}
+
+function confirmAction(text, actionLabel) {
+    confirmationMessage.textContent = text;
+    confirmationAcceptButton.textContent = actionLabel;
+    confirmationDialog.returnValue = "";
+
+    return new Promise(resolve => {
+        confirmationDialog.addEventListener("close", () => {
+            resolve(confirmationDialog.returnValue === "confirm");
+        }, {once: true});
+        confirmationDialog.showModal();
+        confirmationCancelButton.focus();
+    });
 }
 
 function formatDateTime(dateTime) {
@@ -264,7 +284,7 @@ function getCsrfToken() {
 }
 
 async function cancelRegistration(registrationId, participantName) {
-    if (!window.confirm(`Registrér afbud for ${participantName}?`)) {
+    if (!await confirmAction(`Registrér afbud for ${participantName}?`, "Registrér afbud")) {
         return;
     }
 
@@ -292,7 +312,12 @@ async function cancelRegistration(registrationId, participantName) {
 }
 
 async function updateManualReservation(registrationId, action, confirmation) {
-    if (!window.confirm(confirmation)) {
+    const actionLabels = {
+        "manual-reserve": "Tildel plads",
+        accept: "Bekræft accept",
+        release: "Frigiv plads"
+    };
+    if (!await confirmAction(confirmation, actionLabels[action])) {
         return;
     }
 

@@ -84,6 +84,24 @@ class ActivityParticipantSecurityIntegrationTest {
     }
 
     @Test
+    void organizerPageRendersAccessibleConfirmationModalForActions() throws Exception {
+        mockMvc.perform(get("/organizer").with(user("admin").roles("ADMIN")))
+                .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.containsString(
+                        "<dialog id=\"organizer-confirmation-dialog\""
+                )))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString(
+                        "aria-labelledby=\"organizer-confirmation-heading\""
+                )))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString(
+                        "id=\"organizer-confirmation-cancel\""
+                )))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString(
+                        "id=\"organizer-confirmation-accept\""
+                )));
+    }
+
+    @Test
     void adminCanCancelAndSeeCancelledParticipant() throws Exception {
         Festival festival = festivalRepo.save(new Festival("Security Festival", 2026));
         Participant participant = participantRepo.save(new Participant(

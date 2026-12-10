@@ -298,7 +298,8 @@ h1 {
     font-weight: 700;
 }
 
-.edit-dialog {
+.edit-dialog,
+.confirmation-dialog {
     width: min(500px, 90vw);
     border: 1px solid var(--border);
     border-radius: 14px;
@@ -308,12 +309,18 @@ h1 {
     box-shadow: 0 10px 40px #00000026;
 }
 
-.edit-dialog::backdrop {
+.edit-dialog::backdrop,
+.confirmation-dialog::backdrop {
     background: rgba(0, 0, 0, 0.4);
 }
 
-.edit-dialog h2 {
+.edit-dialog h2,
+.confirmation-dialog h2 {
     margin-top: 0;
+}
+
+.confirmation-dialog p {
+    margin-bottom: 20px;
 }
 
 .registration-layout {
