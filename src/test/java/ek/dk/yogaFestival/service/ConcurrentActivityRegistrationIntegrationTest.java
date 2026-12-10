@@ -405,10 +405,16 @@ class ConcurrentActivityRegistrationIntegrationTest {
         assertEquals(RegistrationStatus.WAITLISTED, publicRegistration.getStatus());
         assertEquals(OfferStatus.AWAITING_CONTACT, reservation.getOfferStatus());
         assertEquals(expectedFirst.getId(), reservation.getId());
-        assertEquals(1L, activityRegistrationRepo.countByActivityIdAndOfferStatusIn(
+        long activeReservations = activityRegistrationRepo.countByActivityIdAndOfferStatusIn(
                 activity.getId(),
                 List.of(OfferStatus.AWAITING_CONTACT, OfferStatus.AWAITING_RESPONSE)
-        ));
+        );
+        long confirmedRegistrations = activityRegistrationRepo.countByActivityIdAndStatus(
+                activity.getId(),
+                RegistrationStatus.CONFIRMED
+        );
+        assertEquals(1L, activeReservations);
+        assertTrue(confirmedRegistrations + activeReservations <= activity.getCapacity());
         assertEquals(0, activityService.getAvailablePlaces(activity));
         assertTrue(activityRegistrationService
                 .reserveNextEligibleWaitlistedParticipant(activity.getId()).isEmpty());
