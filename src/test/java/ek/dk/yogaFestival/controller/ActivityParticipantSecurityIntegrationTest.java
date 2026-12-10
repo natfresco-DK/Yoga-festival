@@ -158,7 +158,7 @@ class ActivityParticipantSecurityIntegrationTest {
         Participant participant = participantRepo.save(new Participant(
                 "Offer contact test",
                 "offer-contact@example.com",
-                null
+                "+45 12 34 56 78"
         ));
         FestivalRegistration festivalRegistration =
                 festivalRegistrationRepo.save(new FestivalRegistration(participant, festival));
@@ -206,6 +206,7 @@ class ActivityParticipantSecurityIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].name").value("Offer contact test"))
                 .andExpect(jsonPath("$[0].email").value("offer-contact@example.com"))
+                .andExpect(jsonPath("$[0].phoneNumber").value("+45 12 34 56 78"))
                 .andExpect(jsonPath("$[0].offerStatus").value("AWAITING_RESPONSE"))
                 .andExpect(jsonPath("$[0].offerGivenAt").exists())
                 .andExpect(jsonPath("$[0].responseDeadline").exists());
