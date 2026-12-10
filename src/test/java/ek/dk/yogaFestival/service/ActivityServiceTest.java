@@ -89,6 +89,9 @@ class ActivityServiceTest {
         when(activityRegistrationRepo.countByActivityIdAndStatus(
                 10L, RegistrationStatus.CONFIRMED
         )).thenReturn(0L, 1L, 3L);
+        when(activityRegistrationRepo.countByActivityIdAndStatus(
+                10L, RegistrationStatus.MANUAL_PENDING
+        )).thenReturn(0L);
 
         assertEquals(3, activityService.getAvailablePlaces(activity));
         assertEquals(2, activityService.getAvailablePlaces(activity));
@@ -109,6 +112,9 @@ class ActivityServiceTest {
         when(activityRegistrationRepo.countByActivityIdAndStatus(
                 10L, RegistrationStatus.WAITLISTED
         )).thenReturn(1L);
+        when(activityRegistrationRepo.countByActivityIdAndStatus(
+                10L, RegistrationStatus.MANUAL_PENDING
+        )).thenReturn(0L);
 
         assertEquals(0, activityService.getAvailablePlaces(activity));
     }
@@ -131,9 +137,9 @@ class ActivityServiceTest {
 
         List<?> registrationsBefore = existing.getRegistrations();
 
-        when(activityRepo.findById(10L)).thenReturn(Optional.of(existing));
-        when(activityRegistrationRepo.countByActivityIdAndStatus(
-                10L, RegistrationStatus.CONFIRMED)).thenReturn(2L);
+        when(activityRepo.findByIdForUpdate(10L)).thenReturn(Optional.of(existing));
+        when(activityRegistrationRepo.countByActivityIdAndStatusIn(
+                10L, List.of(RegistrationStatus.CONFIRMED, RegistrationStatus.MANUAL_PENDING))).thenReturn(2L);
         when(activityRepo.save(existing)).thenReturn(existing);
 
         Activity updated = activityService.updateActivity(10L, validRequest());
@@ -165,9 +171,9 @@ class ActivityServiceTest {
                 1L
         );
 
-        when(activityRepo.findById(10L)).thenReturn(Optional.of(existing));
-        when(activityRegistrationRepo.countByActivityIdAndStatus(
-                10L, RegistrationStatus.CONFIRMED)).thenReturn(3L);
+        when(activityRepo.findByIdForUpdate(10L)).thenReturn(Optional.of(existing));
+        when(activityRegistrationRepo.countByActivityIdAndStatusIn(
+                10L, List.of(RegistrationStatus.CONFIRMED, RegistrationStatus.MANUAL_PENDING))).thenReturn(3L);
 
         IllegalArgumentException exception = assertThrows(
                 IllegalArgumentException.class,
@@ -175,7 +181,7 @@ class ActivityServiceTest {
         );
 
         assertEquals(
-                "Capacity cannot be lower than the number of confirmed registrations",
+                "Capacity cannot be lower than confirmed registrations and manual reservations",
                 exception.getMessage()
         );
         verify(activityRepo, never()).save(any(Activity.class));

@@ -354,6 +354,151 @@ class ConcurrentActivityRegistrationIntegrationTest {
         );
     }
 
+    @Test
+    void manualReservationBlocksOrdinaryRegistrationUntilActualAcceptance() {
+        Festival festival = festivalRepo.save(new Festival("Manual Assignment Festival", 2026));
+        FestivalRegistration confirmedParticipant = createFestivalRegistration(festival, "manual-confirmed");
+        FestivalRegistration offeredParticipant = createFestivalRegistration(festival, "manual-offered");
+        FestivalRegistration newParticipant = createFestivalRegistration(festival, "manual-new");
+        Activity activity = createActivity(festival, "Manual Assignment Yoga", 1);
+        activity.setStartTime(LocalDateTime.now().plusHours(1));
+        activity = activityRepo.save(activity);
+        Long manualActivityId = activity.getId();
+
+        ActivityRegistration confirmed = activityRegistrationService.register(
+                new ActivityRegistrationRequest(confirmedParticipant.getId(), List.of(activity.getId()))
+        ).getFirst();
+        ActivityRegistration offered = activityRegistrationService.register(
+                new ActivityRegistrationRequest(offeredParticipant.getId(), List.of(activity.getId()))
+        ).getFirst();
+        assertEquals(RegistrationStatus.WAITLISTED, offered.getStatus());
+
+        activityRegistrationService.cancel(activity.getId(), confirmed.getId());
+        activityRegistrationService.reserveWaitlistedParticipantManually(activity.getId(), offered.getId());
+
+        assertEquals(
+                RegistrationStatus.MANUAL_PENDING,
+                activityRegistrationRepo.findById(offered.getId()).orElseThrow().getStatus()
+        );
+        assertEquals(0, activityService.getAvailablePlaces(activity));
+        assertEquals(1L, activityService.getManualPendingRegistrationCount(activity.getId()));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> activityRegistrationService.confirmManualAssignment(
+                        manualActivityId, offered.getId(), false
+                )
+        );
+        assertEquals(
+                RegistrationStatus.MANUAL_PENDING,
+                activityRegistrationRepo.findById(offered.getId()).orElseThrow().getStatus()
+        );
+
+        ActivityRegistration newRegistration = activityRegistrationService.register(
+                new ActivityRegistrationRequest(newParticipant.getId(), List.of(activity.getId()))
+        ).getFirst();
+        assertEquals(RegistrationStatus.WAITLISTED, newRegistration.getStatus());
+
+        activityRegistrationService.confirmManualAssignment(activity.getId(), offered.getId(), true);
+        assertEquals(
+                RegistrationStatus.CONFIRMED,
+                activityRegistrationRepo.findById(offered.getId()).orElseThrow().getStatus()
+        );
+        assertEquals(0L, activityService.getManualPendingRegistrationCount(activity.getId()));
+        assertEquals(1L, activityService.getConfirmedRegistrationCount(activity.getId()));
+        assertEquals(0, activityService.getAvailablePlaces(activity));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> activityRegistrationService.confirmManualAssignment(manualActivityId, offered.getId(), true)
+        );
+    }
+
+    @Test
+    void manualReservationRejectsWrongActivityAndNonWaitlistedStatus() {
+        Festival festival = festivalRepo.save(new Festival("Manual Validation Festival", 2026));
+        FestivalRegistration participant = createFestivalRegistration(festival, "manual-validation");
+        FestivalRegistration waitingParticipant = createFestivalRegistration(festival, "manual-validation-waiting");
+        Activity activity = createActivity(festival, "Manual Validation Yoga", 1);
+        Activity otherActivity = createActivity(festival, "Other Manual Yoga", 1);
+
+        ActivityRegistration confirmed = activityRegistrationService.register(
+                new ActivityRegistrationRequest(participant.getId(), List.of(activity.getId()))
+        ).getFirst();
+        ActivityRegistration waiting = activityRegistrationService.register(
+                new ActivityRegistrationRequest(waitingParticipant.getId(), List.of(activity.getId()))
+        ).getFirst();
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> activityRegistrationService.reserveWaitlistedParticipantManually(
+                        otherActivity.getId(), waiting.getId()
+                )
+        );
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> activityRegistrationService.reserveWaitlistedParticipantManually(
+                        activity.getId(), confirmed.getId()
+                )
+        );
+
+        activityRegistrationService.cancel(activity.getId(), confirmed.getId());
+        activityRegistrationService.reserveWaitlistedParticipantManually(activity.getId(), waiting.getId());
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> activityRegistrationService.reserveWaitlistedParticipantManually(
+                        activity.getId(), waiting.getId()
+                )
+        );
+        activityRegistrationService.releaseManualReservation(activity.getId(), waiting.getId());
+        assertEquals(
+                RegistrationStatus.WAITLISTED,
+                activityRegistrationRepo.findById(waiting.getId()).orElseThrow().getStatus()
+        );
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> activityRegistrationService.confirmManualAssignment(activity.getId(), waiting.getId(), true)
+        );
+    }
+
+    @Test
+    void simultaneousManualReservationsCannotExceedActivityCapacity() throws Exception {
+        Festival festival = festivalRepo.save(new Festival("Manual Reservation Concurrency Festival", 2026));
+        FestivalRegistration confirmedParticipant = createFestivalRegistration(festival, "manual-lock-confirmed");
+        FestivalRegistration firstWaiting = createFestivalRegistration(festival, "manual-lock-first");
+        FestivalRegistration secondWaiting = createFestivalRegistration(festival, "manual-lock-second");
+        Activity activity = createActivity(festival, "Manual Reservation Concurrency Yoga", 2);
+
+        ActivityRegistration confirmed = activityRegistrationService.register(
+                new ActivityRegistrationRequest(confirmedParticipant.getId(), List.of(activity.getId()))
+        ).getFirst();
+        ActivityRegistration first = activityRegistrationService.register(
+                new ActivityRegistrationRequest(firstWaiting.getId(), List.of(activity.getId()))
+        ).getFirst();
+        ActivityRegistration second = activityRegistrationService.register(
+                new ActivityRegistrationRequest(secondWaiting.getId(), List.of(activity.getId()))
+        ).getFirst();
+        activityRegistrationService.cancel(activity.getId(), confirmed.getId());
+
+        CyclicBarrier startTogether = new CyclicBarrier(2);
+        var executor = Executors.newFixedThreadPool(2);
+        try {
+            var firstResult = executor.submit(attemptManualReservation(startTogether, activity.getId(), first.getId()));
+            var secondResult = executor.submit(attemptManualReservation(startTogether, activity.getId(), second.getId()));
+
+            assertEquals(1, (firstResult.get(15, TimeUnit.SECONDS) ? 1 : 0)
+                    + (secondResult.get(15, TimeUnit.SECONDS) ? 1 : 0));
+            assertEquals(2L, activityRegistrationRepo.countByActivityIdAndStatusIn(
+                    activity.getId(),
+                    List.of(RegistrationStatus.CONFIRMED, RegistrationStatus.MANUAL_PENDING)
+            ));
+            assertEquals(1L, activityRegistrationRepo.countByActivityIdAndStatus(
+                    activity.getId(),
+                    RegistrationStatus.MANUAL_PENDING
+            ));
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
     private FestivalRegistration createFestivalRegistration(Festival festival, String suffix) {
         Participant participant = participantRepo.save(new Participant(
                 "Participant " + suffix,
@@ -390,6 +535,22 @@ class ConcurrentActivityRegistrationIntegrationTest {
                 activityRegistrationService.register(
                         new ActivityRegistrationRequest(festivalRegistrationId, List.of(activityId))
                 );
+                return true;
+            } catch (IllegalArgumentException exception) {
+                return false;
+            }
+        };
+    }
+
+    private Callable<Boolean> attemptManualReservation(
+            CyclicBarrier startTogether,
+            Long activityId,
+            Long registrationId
+    ) {
+        return () -> {
+            startTogether.await(10, TimeUnit.SECONDS);
+            try {
+                activityRegistrationService.reserveWaitlistedParticipantManually(activityId, registrationId);
                 return true;
             } catch (IllegalArgumentException exception) {
                 return false;
