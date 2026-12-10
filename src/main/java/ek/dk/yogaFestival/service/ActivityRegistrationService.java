@@ -259,7 +259,10 @@ public class ActivityRegistrationService {
                 registration.getStatus().name(),
                 participant.getName(),
                 participant.getEmail(),
-                participant.getPhoneNumber()
+                participant.getPhoneNumber(),
+                registration.getOfferStatus().name(),
+                registration.getOfferGivenAt(),
+                registration.getResponseDeadline()
         );
     }
 

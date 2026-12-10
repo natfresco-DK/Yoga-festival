@@ -183,6 +183,13 @@ class ActivityParticipantSecurityIntegrationTest {
         registration.reserveForOffer();
         registration = activityRegistrationRepo.save(registration);
 
+        mockMvc.perform(get("/api/activities/{activityId}/waitlist", activity.getId())
+                        .with(user("admin").roles("ADMIN")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].offerStatus").value("AWAITING_CONTACT"))
+                .andExpect(jsonPath("$[0].offerGivenAt").doesNotExist())
+                .andExpect(jsonPath("$[0].responseDeadline").doesNotExist());
+
         mockMvc.perform(post("/api/activities/{activityId}/participants/{registrationId}/offer-given",
                         activity.getId(), registration.getId())
                         .with(user("admin").roles("ADMIN"))
@@ -193,6 +200,15 @@ class ActivityParticipantSecurityIntegrationTest {
         assertEquals(OfferStatus.AWAITING_RESPONSE, updated.getOfferStatus());
         assertTrue(updated.getOfferGivenAt().isBefore(LocalDateTime.now().plusSeconds(1)));
         assertEquals(updated.getOfferGivenAt().plusHours(24), updated.getResponseDeadline());
+
+        mockMvc.perform(get("/api/activities/{activityId}/waitlist", activity.getId())
+                        .with(user("admin").roles("ADMIN")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].name").value("Offer contact test"))
+                .andExpect(jsonPath("$[0].email").value("offer-contact@example.com"))
+                .andExpect(jsonPath("$[0].offerStatus").value("AWAITING_RESPONSE"))
+                .andExpect(jsonPath("$[0].offerGivenAt").exists())
+                .andExpect(jsonPath("$[0].responseDeadline").exists());
     }
 
     @Test
