@@ -40,4 +40,12 @@ public class ActivityParticipantController {
     ) {
         registrationService.cancel(activityId, registrationId);
     }
+
+    @PostMapping("/api/activities/{activityId}/participants/{registrationId}/offer-given")
+    public void markOfferAsGiven(
+            @PathVariable Long activityId,
+            @PathVariable Long registrationId
+    ) {
+        registrationService.markOfferAsGiven(activityId, registrationId);
+    }
 }

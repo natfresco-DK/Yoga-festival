@@ -5,6 +5,7 @@ import ek.dk.yogaFestival.model.Activity;
 import ek.dk.yogaFestival.model.ActivityRegistration;
 import ek.dk.yogaFestival.model.Festival;
 import ek.dk.yogaFestival.model.FestivalRegistration;
+import ek.dk.yogaFestival.model.OfferStatus;
 import ek.dk.yogaFestival.model.Participant;
 import ek.dk.yogaFestival.model.RegistrationStatus;
 import ek.dk.yogaFestival.repository.ActivityRegistrationRepo;
@@ -354,6 +355,129 @@ class ConcurrentActivityRegistrationIntegrationTest {
         );
     }
 
+    @Test
+    void reservingNextWaitlistedParticipantClaimsOneFreedPlace() {
+        Festival festival = festivalRepo.save(new Festival("Reservation Festival", 2026));
+        FestivalRegistration confirmed = createFestivalRegistration(festival, "reservation-confirmed");
+        FestivalRegistration firstWaitlisted = createFestivalRegistration(festival, "reservation-first");
+        FestivalRegistration secondWaitlisted = createFestivalRegistration(festival, "reservation-second");
+        FestivalRegistration publicRegistrant = createFestivalRegistration(festival, "reservation-public");
+        Activity activity = new Activity(
+                null,
+                "Reservation Yoga",
+                "Reservation test",
+                "Instructor",
+                "Room 1",
+                LocalDateTime.now().plusDays(2),
+                LocalDateTime.now().plusDays(2).plusHours(1),
+                1,
+                null
+        );
+        activity.setFestival(festival);
+        activity = activityRepo.save(activity);
+
+        activityRegistrationService.register(new ActivityRegistrationRequest(
+                confirmed.getId(),
+                List.of(activity.getId())
+        ));
+        ActivityRegistration expectedFirst = activityRegistrationService.register(new ActivityRegistrationRequest(
+                firstWaitlisted.getId(),
+                List.of(activity.getId())
+        )).getFirst();
+        activityRegistrationService.register(new ActivityRegistrationRequest(
+                secondWaitlisted.getId(),
+                List.of(activity.getId())
+        ));
+        ActivityRegistration confirmedRegistration =
+                activityRegistrationRepo.findAllByActivity_IdAndStatusOrderByRegistrationDateAscIdAsc(
+                        activity.getId(),
+                        RegistrationStatus.CONFIRMED
+                ).getFirst();
+        activityRegistrationService.cancel(activity.getId(), confirmedRegistration.getId());
+
+        var publicRegistration = activityRegistrationService.register(new ActivityRegistrationRequest(
+                publicRegistrant.getId(),
+                List.of(activity.getId())
+        )).getFirst();
+        ActivityRegistration reservation =
+                activityRegistrationRepo.findById(expectedFirst.getId()).orElseThrow();
+
+        assertEquals(RegistrationStatus.WAITLISTED, publicRegistration.getStatus());
+        assertEquals(OfferStatus.AWAITING_CONTACT, reservation.getOfferStatus());
+        assertEquals(expectedFirst.getId(), reservation.getId());
+        long activeReservations = activityRegistrationRepo.countByActivityIdAndOfferStatusIn(
+                activity.getId(),
+                List.of(OfferStatus.AWAITING_CONTACT, OfferStatus.AWAITING_RESPONSE)
+        );
+        long confirmedRegistrations = activityRegistrationRepo.countByActivityIdAndStatus(
+                activity.getId(),
+                RegistrationStatus.CONFIRMED
+        );
+        assertEquals(1L, activeReservations);
+        assertTrue(confirmedRegistrations + activeReservations <= activity.getCapacity());
+        assertEquals(0, activityService.getAvailablePlaces(activity));
+        assertTrue(activityRegistrationService
+                .reserveNextEligibleWaitlistedParticipant(activity.getId()).isEmpty());
+    }
+
+    @Test
+    void simultaneousReservationsCannotClaimTheSameFreedPlace() throws Exception {
+        Festival festival = festivalRepo.save(new Festival("Concurrent Reservation Festival", 2026));
+        FestivalRegistration confirmed = createFestivalRegistration(festival, "concurrent-reservation-confirmed");
+        FestivalRegistration firstWaitlisted = createFestivalRegistration(festival, "concurrent-reservation-first");
+        FestivalRegistration secondWaitlisted = createFestivalRegistration(festival, "concurrent-reservation-second");
+        Activity activity = new Activity(
+                null,
+                "Concurrent Reservation Yoga",
+                "Concurrent reservation test",
+                "Instructor",
+                "Room 1",
+                LocalDateTime.now().plusDays(2),
+                LocalDateTime.now().plusDays(2).plusHours(1),
+                2,
+                null
+        );
+        activity.setFestival(festival);
+        activity = activityRepo.save(activity);
+        Long activityId = activity.getId();
+
+        activityRegistrationRepo.save(new ActivityRegistration(confirmed, activity, RegistrationStatus.CONFIRMED));
+        activityRegistrationRepo.save(new ActivityRegistration(firstWaitlisted, activity, RegistrationStatus.WAITLISTED));
+        activityRegistrationRepo.save(new ActivityRegistration(secondWaitlisted, activity, RegistrationStatus.WAITLISTED));
+        var waitlistBeforeReservation =
+                activityRegistrationRepo.findAllByActivity_IdAndStatusOrderByRegistrationDateAscIdAsc(
+                        activityId,
+                        RegistrationStatus.WAITLISTED
+                );
+
+        CyclicBarrier startTogether = new CyclicBarrier(2);
+        var executor = Executors.newFixedThreadPool(2);
+        try {
+            var firstAttempt = executor.submit(attemptReservation(startTogether, activityId));
+            var secondAttempt = executor.submit(attemptReservation(startTogether, activityId));
+
+            int successfulReservations =
+                    (firstAttempt.get(15, TimeUnit.SECONDS) ? 1 : 0)
+                            + (secondAttempt.get(15, TimeUnit.SECONDS) ? 1 : 0);
+
+            assertEquals(1, successfulReservations);
+            assertEquals(1L, activityRegistrationRepo.countByActivityIdAndOfferStatusIn(
+                    activityId,
+                    List.of(OfferStatus.AWAITING_CONTACT, OfferStatus.AWAITING_RESPONSE)
+            ));
+            var waitlistAfterReservation =
+                    activityRegistrationRepo.findAllByActivity_IdAndStatusOrderByRegistrationDateAscIdAsc(
+                            activityId,
+                            RegistrationStatus.WAITLISTED
+                    );
+            assertEquals(OfferStatus.AWAITING_CONTACT, waitlistAfterReservation.getFirst().getOfferStatus());
+            assertEquals(OfferStatus.NONE, waitlistAfterReservation.get(1).getOfferStatus());
+            assertEquals(waitlistBeforeReservation.getFirst().getId(), waitlistAfterReservation.getFirst().getId());
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
     private FestivalRegistration createFestivalRegistration(Festival festival, String suffix) {
         Participant participant = participantRepo.save(new Participant(
                 "Participant " + suffix,
@@ -394,6 +518,15 @@ class ConcurrentActivityRegistrationIntegrationTest {
             } catch (IllegalArgumentException exception) {
                 return false;
             }
+        };
+    }
+
+    private Callable<Boolean> attemptReservation(CyclicBarrier startTogether, Long activityId) {
+        return () -> {
+            startTogether.await(10, TimeUnit.SECONDS);
+            return activityRegistrationService
+                    .reserveNextEligibleWaitlistedParticipant(activityId)
+                    .isPresent();
         };
     }
 }
