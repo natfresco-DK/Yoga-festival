@@ -476,6 +476,11 @@ h1 {
     background: #fbeaea;
 }
 
+.manual-pending-status {
+    color: #514078;
+    background: #eee8fa;
+}
+
 .cancel-registration {
     margin-top: 8px;
 }
