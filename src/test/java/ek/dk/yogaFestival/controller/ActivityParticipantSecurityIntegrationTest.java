@@ -100,6 +100,38 @@ class ActivityParticipantSecurityIntegrationTest {
     }
 
     @Test
+    void adminCanCreateActivityUsingSpaCsrfRequestParameter() throws Exception {
+        Festival festival = festivalRepo.save(new Festival("Activity Creation Festival", 2026));
+        MvcResult activitiesPage = mockMvc.perform(get("/activities").with(user("admin").roles("ADMIN")))
+                .andExpect(status().isOk())
+                .andReturn();
+        Matcher csrfTokenMatcher = Pattern.compile("name=\"_csrf\" value=\"([^\"]+)\"")
+                .matcher(activitiesPage.getResponse().getContentAsString());
+        assertTrue(csrfTokenMatcher.find());
+
+        mockMvc.perform(post("/api/activities")
+                        .with(user("admin").roles("ADMIN"))
+                        .session((MockHttpSession) activitiesPage.getRequest().getSession(false))
+                        .param("_csrf", csrfTokenMatcher.group(1))
+                        .contentType("application/json")
+                        .content("""
+                                {
+                                  "name": "CSRF test activity",
+                                  "description": "Activity creation security test",
+                                  "instructor": "Instructor",
+                                  "room": "Room 1",
+                                  "itemsToBring": null,
+                                  "startTime": "2026-12-11T09:00:00",
+                                  "endTime": "2026-12-11T10:00:00",
+                                  "capacity": 13,
+                                  "festivalId": %d
+                                }
+                                """.formatted(festival.getId())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.name").value("CSRF test activity"));
+    }
+
+    @Test
     void adminCanCancelAndSeeCancelledParticipant() throws Exception {
         Festival festival = festivalRepo.save(new Festival("Security Festival", 2026));
         Participant participant = participantRepo.save(new Participant(
