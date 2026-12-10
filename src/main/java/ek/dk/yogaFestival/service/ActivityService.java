@@ -34,13 +34,6 @@ public class ActivityService {
         );
     }
 
-    public long getManualPendingRegistrationCount(Long activityId) {
-        return activityRegistrationRepo.countByActivityIdAndStatus(
-                activityId,
-                RegistrationStatus.MANUAL_PENDING
-        );
-    }
-
     public Activity saveActivity(ActivityRequest request) {
         validateActivityRequest(request);
 
@@ -71,14 +64,19 @@ public class ActivityService {
                 .orElseThrow(() -> new IllegalArgumentException("Activity with id " + id + " does not exist"));
 
         long confirmedRegistrations =
-                activityRegistrationRepo.countByActivityIdAndStatusIn(
+                activityRegistrationRepo.countByActivityIdAndStatus(
                         id,
-                        List.of(RegistrationStatus.CONFIRMED, RegistrationStatus.MANUAL_PENDING)
+                        RegistrationStatus.CONFIRMED
+                );
+        long manuallyReservedPlaces =
+                activityRegistrationRepo.countByActivityIdAndStatus(
+                        id,
+                        RegistrationStatus.MANUAL_RESERVED
                 );
 
-        if (request.capacity() < confirmedRegistrations) {
+        if (request.capacity() < confirmedRegistrations + manuallyReservedPlaces) {
             throw new IllegalArgumentException(
-                    "Capacity cannot be lower than confirmed registrations and manual reservations"
+                    "Capacity cannot be lower than confirmed registrations and manually reserved places"
             );
         }
 
@@ -99,9 +97,9 @@ public class ActivityService {
                 activity.getId(),
                 RegistrationStatus.CONFIRMED
         );
-        long manualPendingRegistrations = activityRegistrationRepo.countByActivityIdAndStatus(
+        long manuallyReservedPlaces = activityRegistrationRepo.countByActivityIdAndStatus(
                 activity.getId(),
-                RegistrationStatus.MANUAL_PENDING
+                RegistrationStatus.MANUAL_RESERVED
         );
         long waitlistedRegistrations = activityRegistrationRepo.countByActivityIdAndStatus(
                 activity.getId(),
@@ -110,7 +108,14 @@ public class ActivityService {
         if (waitlistedRegistrations > 0) {
             return 0;
         }
-        return Math.max(0, (int) (activity.getCapacity() - confirmedRegistrations - manualPendingRegistrations));
+        return Math.max(0, (int) (activity.getCapacity() - confirmedRegistrations - manuallyReservedPlaces));
+    }
+
+    public long getManualReservationCount(Long activityId) {
+        return activityRegistrationRepo.countByActivityIdAndStatus(
+                activityId,
+                RegistrationStatus.MANUAL_RESERVED
+        );
     }
 
     private void validateActivityRequest(ActivityRequest request) {

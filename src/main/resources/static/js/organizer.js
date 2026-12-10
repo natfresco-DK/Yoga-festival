@@ -2,13 +2,9 @@ const activityList = document.querySelector("#activity-list");
 const participantList = document.querySelector("#participant-list");
 const cancelledList = document.querySelector("#cancelled-list");
 const waitlistList = document.querySelector("#waitlist-list");
-const manualPendingList = document.querySelector("#manual-pending-list");
+const reservationList = document.querySelector("#reservation-list");
 const selectedActivityLabel = document.querySelector("#selected-activity-label");
 const message = document.querySelector("#organizer-message");
-const confirmationDialog = document.querySelector("#confirmation-dialog");
-const confirmationMessage = document.querySelector("#confirmation-message");
-const confirmationCancel = document.querySelector("#confirmation-cancel");
-const confirmationAccept = document.querySelector("#confirmation-accept");
 
 const refreshIntervalMs = 15000;
 let activities = [];
@@ -25,24 +21,6 @@ function clearError() {
     message.textContent = "";
     message.hidden = true;
 }
-
-function requestConfirmation(text, acceptLabel) {
-    confirmationMessage.textContent = text;
-    confirmationAccept.textContent = acceptLabel;
-
-    return new Promise(resolve => {
-        confirmationDialog.addEventListener(
-            "close",
-            () => resolve(confirmationDialog.returnValue === "confirm"),
-            {once: true}
-        );
-        confirmationDialog.returnValue = "";
-        confirmationDialog.showModal();
-    });
-}
-
-confirmationCancel.addEventListener("click", () => confirmationDialog.close("cancel"));
-confirmationAccept.addEventListener("click", () => confirmationDialog.close("confirm"));
 
 function formatDateTime(dateTime) {
     return new Intl.DateTimeFormat("da-DK", {
@@ -82,7 +60,14 @@ function renderActivities() {
 
         const capacity = document.createElement("small");
         capacity.textContent =
-            `Kapacitet: ${activity.capacity} · Bekræftede: ${activity.confirmedRegistrations} · Manuelt reserverede: ${activity.manualPendingRegistrations} · Ledige: ${activity.availablePlaces}`;
+            `Kapacitet: ${activity.capacity} · Bekræftede: ${activity.confirmedRegistrations} · ` +
+            `Manuelt reserverede: ${activity.manualReservations} · Ledige: ${activity.availablePlaces}`;
+        const timeToStart = new Date(activity.startTime).getTime() - Date.now();
+        if (timeToStart >= 0 && timeToStart < 24 * 60 * 60 * 1000) {
+            const notice = document.createElement("small");
+            notice.textContent = "Mindre end 24 timer: håndtér frigivne pladser manuelt.";
+            capacity.append(document.createElement("br"), notice);
+        }
 
         button.append(name, time, capacity);
         button.addEventListener("click", () => selectActivity(activity.id));
@@ -96,11 +81,11 @@ async function loadParticipants(activityId, showLoading = false) {
         participantList.replaceChildren("Indlæser deltagere …");
         cancelledList.replaceChildren("Indlæser afmeldte deltagere …");
         waitlistList.replaceChildren("Indlæser venteliste …");
-        manualPendingList.replaceChildren("Indlæser manuelt reserverede pladser …");
+        reservationList.replaceChildren("Indlæser manuelt reserverede pladser …");
     }
 
     const encodedActivityId = encodeURIComponent(activityId);
-    const [participants, cancelledParticipants, waitlistedParticipants, manualPendingParticipants] = await Promise.all([
+    const [participants, cancelledParticipants, waitlistedParticipants, manualReservations] = await Promise.all([
         fetchJson(
             `/api/activities/${encodedActivityId}/participants`,
             "Deltagerlisten kunne ikke indlæses."
@@ -114,8 +99,8 @@ async function loadParticipants(activityId, showLoading = false) {
             "Ventelisten kunne ikke indlæses."
         ),
         fetchJson(
-            `/api/activities/${encodedActivityId}/manual-pending-participants`,
-            "Manuelt reserverede pladser kunne ikke indlæses."
+            `/api/activities/${encodedActivityId}/manual-reservations`,
+            "Listen over manuelt reserverede pladser kunne ikke indlæses."
         )
     ]);
 
@@ -145,20 +130,9 @@ async function loadParticipants(activityId, showLoading = false) {
         "Ventelisten er tom.",
         "Afventer plads",
         "waitlisted-status",
-        true,
-        false,
-        "reserve"
+        true
     );
-    renderParticipants(
-        manualPendingList,
-        manualPendingParticipants,
-        "Ingen pladser er manuelt reserveret.",
-        "Manuelt reserveret – afventer accept",
-        "manual-pending-status",
-        false,
-        false,
-        "manual-pending"
-    );
+    renderManualReservations(manualReservations);
 }
 
 function renderParticipants(
@@ -168,8 +142,7 @@ function renderParticipants(
     statusLabel,
     statusClass,
     showPosition = false,
-    allowCancellation = false,
-    manualAction = null
+    allowCancellation = false
 ) {
     list.replaceChildren();
     if (participants.length === 0) {
@@ -217,46 +190,68 @@ function renderParticipants(
             card.append(cancelButton);
         }
 
-        if (manualAction === "reserve") {
-            const reserveButton = document.createElement("button");
-            reserveButton.type = "button";
-            reserveButton.className = "btn btn-secondary";
-            reserveButton.textContent = "Reservér manuelt";
-            reserveButton.addEventListener("click", () => {
-                handleManualReservation(participant.registrationId, participant.name);
-            });
-            card.append(reserveButton);
-        }
-
-        if (manualAction === "manual-pending") {
-            const confirmButton = document.createElement("button");
-            confirmButton.type = "button";
-            confirmButton.className = "btn btn-primary";
-            confirmButton.textContent = "Registrér accept";
-            confirmButton.addEventListener("click", () => {
+        if (showPosition && selectedActivityId) {
+            const assignButton = document.createElement("button");
+            assignButton.type = "button";
+            assignButton.className = "btn btn-secondary";
+            assignButton.textContent = "Tildel plads manuelt";
+            assignButton.addEventListener("click", () => {
                 updateManualReservation(
                     participant.registrationId,
-                    participant.name,
-                    "manual-confirm",
-                    `Har ${participant.name} faktisk accepteret den manuelt tilbudte plads?`
+                    "manual-reserve",
+                    `Tildel en manuelt reserveret plads til ${participant.name}?`
                 );
             });
-            const releaseButton = document.createElement("button");
-            releaseButton.type = "button";
-            releaseButton.className = "btn btn-secondary";
-            releaseButton.textContent = "Frigiv plads";
-            releaseButton.addEventListener("click", () => {
-                updateManualReservation(
-                    participant.registrationId,
-                    participant.name,
-                    "manual-release",
-                    `Frigiv den manuelt reserverede plads til ${participant.name}? Deltageren forbliver på ventelisten.`
-                );
-            });
-            card.append(confirmButton, releaseButton);
+            card.append(assignButton);
         }
 
         list.append(card);
+    });
+}
+
+function renderManualReservations(reservations) {
+    reservationList.replaceChildren();
+    if (reservations.length === 0) {
+        reservationList.append("Ingen manuelt reserverede pladser.");
+        return;
+    }
+
+    reservations.forEach(participant => {
+        const card = document.createElement("article");
+        card.className = "participant-card";
+        const status = document.createElement("span");
+        status.className = "participant-status reserved-status";
+        status.textContent = "Afventer deltagerens accept";
+        const name = document.createElement("h3");
+        name.textContent = participant.name;
+        const email = document.createElement("p");
+        email.textContent = participant.email;
+        card.append(status, name, email);
+
+        const acceptButton = document.createElement("button");
+        acceptButton.type = "button";
+        acceptButton.className = "btn btn-primary";
+        acceptButton.textContent = "Bekræft deltagers accept";
+        acceptButton.addEventListener("click", () => {
+            updateManualReservation(
+                participant.registrationId,
+                "accept",
+                `Har ${participant.name} faktisk accepteret pladsen?`
+            );
+        });
+        const releaseButton = document.createElement("button");
+        releaseButton.type = "button";
+        releaseButton.className = "btn btn-secondary";
+        releaseButton.textContent = "Frigiv plads";
+        releaseButton.addEventListener("click", () => {
+            updateManualReservation(
+                participant.registrationId,
+                "release",
+                `Frigiv pladsen til ${participant.name}, og sæt deltageren tilbage på ventelisten?`
+            );
+        });
+        card.append(acceptButton, releaseButton);
+        reservationList.append(card);
     });
 }
 
@@ -269,7 +264,7 @@ function getCsrfToken() {
 }
 
 async function cancelRegistration(registrationId, participantName) {
-    if (!await requestConfirmation(`Registrér afbud for ${participantName}?`, "Registrér afbud")) {
+    if (!window.confirm(`Registrér afbud for ${participantName}?`)) {
         return;
     }
 
@@ -296,25 +291,8 @@ async function cancelRegistration(registrationId, participantName) {
     }
 }
 
-async function handleManualReservation(registrationId, participantName) {
-    if (!await requestConfirmation(
-        `Har du kontaktet ${participantName} uden for systemet? Reservér pladsen manuelt, mens du afventer svar.`,
-        "Reservér plads"
-    )) {
-        return;
-    }
-
-    await updateManualReservation(
-        registrationId,
-        participantName,
-        "manual-reservation",
-        null,
-        true
-    );
-}
-
-async function updateManualReservation(registrationId, participantName, action, confirmation, fromWaitlist = false) {
-    if (confirmation && !await requestConfirmation(confirmation, action === "manual-confirm" ? "Registrér accept" : "Frigiv plads")) {
+async function updateManualReservation(registrationId, action, confirmation) {
+    if (!window.confirm(confirmation)) {
         return;
     }
 
@@ -322,22 +300,22 @@ async function updateManualReservation(registrationId, participantName, action, 
         clearError();
         const activityId = encodeURIComponent(selectedActivityId);
         const encodedRegistrationId = encodeURIComponent(registrationId);
-        const endpoint = fromWaitlist
-            ? `/api/activities/${activityId}/waitlist/${encodedRegistrationId}/${action}`
-            : `/api/activities/${activityId}/participants/${encodedRegistrationId}/${action}${action === "manual-confirm" ? "?participantAccepted=true" : ""}`;
-        const response = await fetch(endpoint, {
-            method: "POST",
-            headers: {"Content-Type": "application/x-www-form-urlencoded;charset=UTF-8"},
-            body: new URLSearchParams({_csrf: getCsrfToken()})
-        });
+        const response = await fetch(
+            `/api/activities/${activityId}/${action === "manual-reserve" ? "waitlist" : "manual-reservations"}/${encodedRegistrationId}/${action}`,
+            {
+                method: "POST",
+                headers: {"Content-Type": "application/x-www-form-urlencoded;charset=UTF-8"},
+                body: new URLSearchParams({_csrf: getCsrfToken()})
+            }
+        );
         if (!response.ok) {
-            throw new Error("Den manuelle plads kunne ikke opdateres. Kontrollér kapaciteten og deltagerens status.");
+            throw new Error("Den manuelle pladshåndtering kunne ikke gennemføres.");
         }
         await refreshOverview();
         clearError();
     } catch (error) {
-        console.error(`Could not ${action} for ${participantName}:`, error);
-        showError(error.message || "Den manuelle plads kunne ikke opdateres.");
+        console.error("Could not update manual activity reservation:", error);
+        showError(error.message || "Den manuelle pladshåndtering kunne ikke gennemføres.");
     }
 }
 
@@ -371,7 +349,7 @@ async function refreshOverview() {
         participantList.replaceChildren("Den valgte aktivitet findes ikke længere.");
         cancelledList.replaceChildren("Den valgte aktivitet findes ikke længere.");
         waitlistList.replaceChildren("Den valgte aktivitet findes ikke længere.");
-        manualPendingList.replaceChildren("Den valgte aktivitet findes ikke længere.");
+        reservationList.replaceChildren("Den valgte aktivitet findes ikke længere.");
         renderActivities();
     }
 }

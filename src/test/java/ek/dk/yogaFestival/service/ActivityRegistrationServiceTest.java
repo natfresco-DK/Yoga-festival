@@ -45,11 +45,14 @@ class ActivityRegistrationServiceTest {
         Activity activity = mock(Activity.class);
         prepareRegistration(festival, festivalRegistration, activity, 5L, 10L);
 
-        when(activityRegistrationRepo.countByActivityIdAndStatusIn(
-                10L, java.util.List.of(RegistrationStatus.CONFIRMED, RegistrationStatus.MANUAL_PENDING)
+        when(activityRegistrationRepo.countByActivityIdAndStatus(
+                10L, RegistrationStatus.CONFIRMED
         )).thenReturn(1L);
+        when(activityRegistrationRepo.countByActivityIdAndStatus(
+                10L, RegistrationStatus.MANUAL_RESERVED
+        )).thenReturn(0L);
         when(activityRegistrationRepo.existsByFestivalRegistration_Participant_IdAndActivity_IdAndStatusIn(
-                15L, 10L, java.util.List.of(RegistrationStatus.CONFIRMED, RegistrationStatus.WAITLISTED, RegistrationStatus.MANUAL_PENDING)
+                15L,                 10L, java.util.List.of(RegistrationStatus.CONFIRMED, RegistrationStatus.WAITLISTED, RegistrationStatus.MANUAL_RESERVED)
         )).thenReturn(false);
         when(activity.getCapacity()).thenReturn(2);
         when(activityRegistrationRepo.save(any(ActivityRegistration.class)))
@@ -71,11 +74,14 @@ class ActivityRegistrationServiceTest {
         Activity activity = mock(Activity.class);
         prepareRegistration(festival, festivalRegistration, activity, 5L, 10L);
 
-        when(activityRegistrationRepo.countByActivityIdAndStatusIn(
-                10L, java.util.List.of(RegistrationStatus.CONFIRMED, RegistrationStatus.MANUAL_PENDING)
+        when(activityRegistrationRepo.countByActivityIdAndStatus(
+                10L, RegistrationStatus.CONFIRMED
         )).thenReturn(2L);
+        when(activityRegistrationRepo.countByActivityIdAndStatus(
+                10L, RegistrationStatus.MANUAL_RESERVED
+        )).thenReturn(0L);
         when(activityRegistrationRepo.existsByFestivalRegistration_Participant_IdAndActivity_IdAndStatusIn(
-                15L, 10L, java.util.List.of(RegistrationStatus.CONFIRMED, RegistrationStatus.WAITLISTED, RegistrationStatus.MANUAL_PENDING)
+                15L,                 10L, java.util.List.of(RegistrationStatus.CONFIRMED, RegistrationStatus.WAITLISTED, RegistrationStatus.MANUAL_RESERVED)
         )).thenReturn(false);
         when(activity.getCapacity()).thenReturn(2);
         when(activityRegistrationRepo.save(any(ActivityRegistration.class)))
@@ -97,14 +103,17 @@ class ActivityRegistrationServiceTest {
         Activity activity = mock(Activity.class);
         prepareRegistration(festival, festivalRegistration, activity, 5L, 10L);
 
-        when(activityRegistrationRepo.countByActivityIdAndStatusIn(
-                10L, java.util.List.of(RegistrationStatus.CONFIRMED, RegistrationStatus.MANUAL_PENDING)
+        when(activityRegistrationRepo.countByActivityIdAndStatus(
+                10L, RegistrationStatus.CONFIRMED
         )).thenReturn(1L);
+        when(activityRegistrationRepo.countByActivityIdAndStatus(
+                10L, RegistrationStatus.MANUAL_RESERVED
+        )).thenReturn(0L);
         when(activityRegistrationRepo.countByActivityIdAndStatus(
                 10L, RegistrationStatus.WAITLISTED
         )).thenReturn(1L);
         when(activityRegistrationRepo.existsByFestivalRegistration_Participant_IdAndActivity_IdAndStatusIn(
-                15L, 10L, java.util.List.of(RegistrationStatus.CONFIRMED, RegistrationStatus.WAITLISTED, RegistrationStatus.MANUAL_PENDING)
+                15L,                 10L, java.util.List.of(RegistrationStatus.CONFIRMED, RegistrationStatus.WAITLISTED, RegistrationStatus.MANUAL_RESERVED)
         )).thenReturn(false);
         when(activity.getCapacity()).thenReturn(2);
         when(activityRegistrationRepo.save(any(ActivityRegistration.class)))
@@ -185,7 +194,7 @@ class ActivityRegistrationServiceTest {
         Activity activity = mock(Activity.class);
         prepareRegistration(festival, festivalRegistration, activity, 5L, 10L);
         when(activityRegistrationRepo.existsByFestivalRegistration_Participant_IdAndActivity_IdAndStatusIn(
-                15L, 10L, java.util.List.of(RegistrationStatus.CONFIRMED, RegistrationStatus.WAITLISTED, RegistrationStatus.MANUAL_PENDING)
+                15L,                 10L, java.util.List.of(RegistrationStatus.CONFIRMED, RegistrationStatus.WAITLISTED, RegistrationStatus.MANUAL_RESERVED)
         )).thenReturn(true);
 
         IllegalArgumentException exception = assertThrows(
@@ -203,7 +212,7 @@ class ActivityRegistrationServiceTest {
                 .existsByFestivalRegistration_Participant_IdAndActivity_IdAndStatusIn(
                         15L,
                         10L,
-                        java.util.List.of(RegistrationStatus.CONFIRMED, RegistrationStatus.WAITLISTED, RegistrationStatus.MANUAL_PENDING)
+                        java.util.List.of(RegistrationStatus.CONFIRMED, RegistrationStatus.WAITLISTED, RegistrationStatus.MANUAL_RESERVED)
                 );
         verify(activityRegistrationRepo, never()).save(any(ActivityRegistration.class));
     }

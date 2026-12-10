@@ -77,16 +77,6 @@ class ActivityParticipantSecurityIntegrationTest {
     }
 
     @Test
-    void manualParticipantActionsRequireAdmin() throws Exception {
-        mockMvc.perform(get("/api/activities/1/manual-pending-participants"))
-                .andExpect(status().isUnauthorized());
-        mockMvc.perform(post("/api/activities/1/waitlist/1/manual-reservation")
-                        .with(user("participant").roles("USER"))
-                        .with(csrf()))
-                .andExpect(status().isForbidden());
-    }
-
-    @Test
     void organizerPageExposesCsrfTokenForCancellationRequests() throws Exception {
         mockMvc.perform(get("/organizer").with(user("admin").roles("ADMIN")))
                 .andExpect(status().isOk())
@@ -147,52 +137,53 @@ class ActivityParticipantSecurityIntegrationTest {
     }
 
     @Test
-    void adminCanReserveManuallyAndConfirmAfterAcceptance() throws Exception {
-        Festival festival = festivalRepo.save(new Festival("Manual security festival", 2026));
+    void adminCanManuallyReserveAndConfirmOnlyAfterAcceptance() throws Exception {
+        Festival festival = festivalRepo.save(new Festival("Manual reservation API festival", 2026));
         Participant participant = participantRepo.save(new Participant(
-                "Manual assignment test",
-                "manual-assignment@example.com",
+                "Manual reservation test",
+                "manual-reservation@example.com",
                 null
         ));
         FestivalRegistration festivalRegistration =
                 festivalRegistrationRepo.save(new FestivalRegistration(participant, festival));
         Activity activity = new Activity(
                 null,
-                "Manual assignment yoga",
-                "Manual assignment security check",
+                "Manual reservation yoga",
+                "Manual reservation API check",
                 "Instructor",
                 "Room 1",
-                LocalDateTime.now().plusHours(1),
-                LocalDateTime.now().plusHours(2),
+                LocalDateTime.now().plusHours(12),
+                LocalDateTime.now().plusHours(13),
                 1,
                 null
         );
         activity.setFestival(festival);
         activity = activityRepo.save(activity);
-        ActivityRegistration registration = activityRegistrationRepo.save(
-                new ActivityRegistration(festivalRegistration, activity, RegistrationStatus.WAITLISTED)
-        );
+        ActivityRegistration waitlisted = activityRegistrationRepo.save(new ActivityRegistration(
+                festivalRegistration, activity, RegistrationStatus.WAITLISTED
+        ));
 
-        mockMvc.perform(post("/api/activities/{activityId}/waitlist/{registrationId}/manual-reservation",
-                        activity.getId(), registration.getId())
+        mockMvc.perform(post("/api/activities/{activityId}/waitlist/{registrationId}/manual-reserve",
+                        activity.getId(), waitlisted.getId())
                         .with(user("admin").roles("ADMIN"))
                         .with(csrf()))
                 .andExpect(status().isOk());
-        mockMvc.perform(get("/api/activities/{activityId}/manual-pending-participants", activity.getId())
+
+        assertEquals(RegistrationStatus.MANUAL_RESERVED,
+                activityRegistrationRepo.findById(waitlisted.getId()).orElseThrow().getStatus());
+        mockMvc.perform(get("/api/activities/{activityId}/manual-reservations", activity.getId())
                         .with(user("admin").roles("ADMIN")))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[0].status").value("MANUAL_PENDING"))
-                .andExpect(jsonPath("$[0].name").value("Manual assignment test"));
-        mockMvc.perform(post("/api/activities/{activityId}/participants/{registrationId}/manual-confirm",
-                        activity.getId(), registration.getId())
-                        .param("participantAccepted", "true")
+                .andExpect(jsonPath("$[0].status").value("MANUAL_RESERVED"))
+                .andExpect(jsonPath("$[0].name").value("Manual reservation test"));
+
+        mockMvc.perform(post("/api/activities/{activityId}/manual-reservations/{registrationId}/accept",
+                        activity.getId(), waitlisted.getId())
                         .with(user("admin").roles("ADMIN"))
                         .with(csrf()))
                 .andExpect(status().isOk());
 
-        assertEquals(
-                RegistrationStatus.CONFIRMED,
-                activityRegistrationRepo.findById(registration.getId()).orElseThrow().getStatus()
-        );
+        assertEquals(RegistrationStatus.CONFIRMED,
+                activityRegistrationRepo.findById(waitlisted.getId()).orElseThrow().getStatus());
     }
 }

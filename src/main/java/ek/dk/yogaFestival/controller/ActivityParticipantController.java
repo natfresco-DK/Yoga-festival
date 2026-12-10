@@ -5,7 +5,6 @@ import ek.dk.yogaFestival.service.ActivityRegistrationService;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
@@ -34,29 +33,28 @@ public class ActivityParticipantController {
         return registrationService.getWaitlistedParticipants(activityId);
     }
 
-    @GetMapping("/api/activities/{activityId}/manual-pending-participants")
-    public List<ActivityParticipantResponse> getManualPendingParticipants(@PathVariable Long activityId) {
-        return registrationService.getManualPendingParticipants(activityId);
+    @GetMapping("/api/activities/{activityId}/manual-reservations")
+    public List<ActivityParticipantResponse> getManualReservations(@PathVariable Long activityId) {
+        return registrationService.getManualReservations(activityId);
     }
 
-    @PostMapping("/api/activities/{activityId}/waitlist/{registrationId}/manual-reservation")
-    public void reserveWaitlistedParticipantManually(
+    @PostMapping("/api/activities/{activityId}/waitlist/{registrationId}/manual-reserve")
+    public void manuallyReserveWaitlistedPlace(
             @PathVariable Long activityId,
             @PathVariable Long registrationId
     ) {
-        registrationService.reserveWaitlistedParticipantManually(activityId, registrationId);
+        registrationService.manuallyReserveWaitlistedPlace(activityId, registrationId);
     }
 
-    @PostMapping("/api/activities/{activityId}/participants/{registrationId}/manual-confirm")
-    public void confirmManualAssignment(
+    @PostMapping("/api/activities/{activityId}/manual-reservations/{registrationId}/accept")
+    public void confirmManualReservation(
             @PathVariable Long activityId,
-            @PathVariable Long registrationId,
-            @RequestParam boolean participantAccepted
+            @PathVariable Long registrationId
     ) {
-        registrationService.confirmManualAssignment(activityId, registrationId, participantAccepted);
+        registrationService.confirmManualReservation(activityId, registrationId);
     }
 
-    @PostMapping("/api/activities/{activityId}/participants/{registrationId}/manual-release")
+    @PostMapping("/api/activities/{activityId}/manual-reservations/{registrationId}/release")
     public void releaseManualReservation(
             @PathVariable Long activityId,
             @PathVariable Long registrationId

@@ -57,28 +57,19 @@
             </section>
             <section class="participant-status-section waitlist-section" aria-labelledby="waitlist-heading">
                 <h3 id="waitlist-heading">Ventende deltagere</h3>
-                <p>Ved manuel håndtering kontaktes deltageren uden for systemet. Reservér pladsen her, og bekræft først efter deltagerens accept. Der startes ingen svarfrist.</p>
                 <div id="waitlist-list" class="participant-list" aria-live="polite">
                     <p>Ingen aktivitet valgt.</p>
                 </div>
             </section>
-            <section class="participant-status-section" aria-labelledby="manual-pending-heading">
-                <h3 id="manual-pending-heading">Manuelt reserverede pladser</h3>
-                <div id="manual-pending-list" class="participant-list" aria-live="polite">
+            <section class="participant-status-section reservation-section" aria-labelledby="reservation-heading">
+                <h3 id="reservation-heading">Manuelt reserverede pladser</h3>
+                <p class="reservation-help">En plads holdes manuelt, indtil deltageren har accepteret eller pladsen frigives.</p>
+                <div id="reservation-list" class="participant-list" aria-live="polite">
                     <p>Ingen aktivitet valgt.</p>
                 </div>
             </section>
         </section>
     </div>
 </main>
-<dialog id="confirmation-dialog" class="edit-dialog confirmation-dialog"
-        aria-labelledby="confirmation-title" aria-describedby="confirmation-message">
-    <h2 id="confirmation-title">Bekræft handling</h2>
-    <p id="confirmation-message"></p>
-    <div class="form-actions">
-        <button id="confirmation-cancel" class="btn btn-secondary" type="button">Annuller</button>
-        <button id="confirmation-accept" class="btn btn-primary" type="button">Bekræft</button>
-    </div>
-</dialog>
 </body>
 </html>

@@ -29,7 +29,6 @@ public class ActivityController {
         return activityService.getAllFestivals().stream()
                 .map(activity -> {
                     long confirmedRegistrations = activityService.getConfirmedRegistrationCount(activity.getId());
-                    long manualPendingRegistrations = activityService.getManualPendingRegistrationCount(activity.getId());
                     int availablePlaces = activityService.getAvailablePlaces(activity);
                     return new ActivityResponse(
                             activity.getId(),
@@ -43,7 +42,7 @@ public class ActivityController {
                             activity.getItemsToBring(),
                             activity.getFestival().getId(),
                             confirmedRegistrations,
-                            manualPendingRegistrations,
+                            activityService.getManualReservationCount(activity.getId()),
                             availablePlaces
                     );
                 }).toList();
