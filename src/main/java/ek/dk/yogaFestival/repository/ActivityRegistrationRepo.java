@@ -18,6 +18,8 @@ public interface ActivityRegistrationRepo extends JpaRepository<ActivityRegistra
             RegistrationStatus status
     );
 
+    long countByActivityIdAndStatusIn(Long activityId, List<RegistrationStatus> statuses);
+
     List<ActivityRegistration> findAllByActivity_IdAndStatusOrderByFestivalRegistration_Participant_NameAsc(
             Long activityId,
             RegistrationStatus status

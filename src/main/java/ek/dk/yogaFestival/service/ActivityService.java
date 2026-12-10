@@ -34,6 +34,13 @@ public class ActivityService {
         );
     }
 
+    public long getManualPendingRegistrationCount(Long activityId) {
+        return activityRegistrationRepo.countByActivityIdAndStatus(
+                activityId,
+                RegistrationStatus.MANUAL_PENDING
+        );
+    }
+
     public Activity saveActivity(ActivityRequest request) {
         validateActivityRequest(request);
 
@@ -60,18 +67,18 @@ public class ActivityService {
     public Activity updateActivity(Long id, ActivityRequest request) {
         validateActivityRequest(request);
 
-        Activity existingActivity = activityRepo.findById(id)
+        Activity existingActivity = activityRepo.findByIdForUpdate(id)
                 .orElseThrow(() -> new IllegalArgumentException("Activity with id " + id + " does not exist"));
 
         long confirmedRegistrations =
-                activityRegistrationRepo.countByActivityIdAndStatus(
+                activityRegistrationRepo.countByActivityIdAndStatusIn(
                         id,
-                        RegistrationStatus.CONFIRMED
+                        List.of(RegistrationStatus.CONFIRMED, RegistrationStatus.MANUAL_PENDING)
                 );
 
         if (request.capacity() < confirmedRegistrations) {
             throw new IllegalArgumentException(
-                    "Capacity cannot be lower than the number of confirmed registrations"
+                    "Capacity cannot be lower than confirmed registrations and manual reservations"
             );
         }
 
@@ -92,6 +99,10 @@ public class ActivityService {
                 activity.getId(),
                 RegistrationStatus.CONFIRMED
         );
+        long manualPendingRegistrations = activityRegistrationRepo.countByActivityIdAndStatus(
+                activity.getId(),
+                RegistrationStatus.MANUAL_PENDING
+        );
         long waitlistedRegistrations = activityRegistrationRepo.countByActivityIdAndStatus(
                 activity.getId(),
                 RegistrationStatus.WAITLISTED
@@ -99,7 +110,7 @@ public class ActivityService {
         if (waitlistedRegistrations > 0) {
             return 0;
         }
-        return Math.max(0, (int) (activity.getCapacity() - confirmedRegistrations));
+        return Math.max(0, (int) (activity.getCapacity() - confirmedRegistrations - manualPendingRegistrations));
     }
 
     private void validateActivityRequest(ActivityRequest request) {
