@@ -106,4 +106,13 @@ public class ActivityRegistration {
         responseDeadline = offeredAt.plusHours(24);
         offerStatus = OfferStatus.AWAITING_RESPONSE;
     }
+
+    public void revokeUncontactedOfferForManualOverride() {
+        if (status != RegistrationStatus.WAITLISTED || getOfferStatus() != OfferStatus.AWAITING_CONTACT) {
+            throw new IllegalStateException("Only an offer awaiting contact can be manually overridden");
+        }
+        offerStatus = OfferStatus.NONE;
+        offerGivenAt = null;
+        responseDeadline = null;
+    }
 }

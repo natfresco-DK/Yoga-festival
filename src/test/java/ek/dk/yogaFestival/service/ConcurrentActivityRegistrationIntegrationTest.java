@@ -356,6 +356,156 @@ class ConcurrentActivityRegistrationIntegrationTest {
     }
 
     @Test
+    void shortNoticeManualAssignmentHoldsPlaceUntilParticipantAccepts() {
+        Festival festival = festivalRepo.save(new Festival("Short Notice Festival", 2026));
+        FestivalRegistration confirmedParticipant = createFestivalRegistration(festival, "short-confirmed");
+        FestivalRegistration waitingParticipant = createFestivalRegistration(festival, "short-waiting");
+        Activity activity = createActivity(festival, "Short Notice Yoga", 1);
+        activity.setStartTime(LocalDateTime.now().plusHours(12));
+        activity.setEndTime(LocalDateTime.now().plusHours(13));
+        activity = activityRepo.save(activity);
+
+        activityRegistrationService.register(new ActivityRegistrationRequest(
+                confirmedParticipant.getId(), List.of(activity.getId())
+        ));
+        ActivityRegistration confirmed = activityRegistrationRepo
+                .findAllByActivity_IdAndStatusOrderByFestivalRegistration_Participant_NameAsc(
+                        activity.getId(), RegistrationStatus.CONFIRMED
+                ).getFirst();
+        activityRegistrationService.register(new ActivityRegistrationRequest(
+                waitingParticipant.getId(), List.of(activity.getId())
+        ));
+        ActivityRegistration waiting = activityRegistrationRepo
+                .findAllByActivity_IdAndStatusOrderByRegistrationDateAscIdAsc(
+                        activity.getId(), RegistrationStatus.WAITLISTED
+                ).getFirst();
+        activityRegistrationService.cancel(activity.getId(), confirmed.getId());
+
+        activityRegistrationService.manuallyReserveWaitlistedPlace(activity.getId(), waiting.getId());
+
+        assertEquals(RegistrationStatus.MANUAL_RESERVED,
+                activityRegistrationRepo.findById(waiting.getId()).orElseThrow().getStatus());
+        assertEquals(0, activityService.getAvailablePlaces(activity));
+        assertEquals(1L, activityRegistrationService.getManualReservations(activity.getId()).size());
+        assertEquals(0L, activityRegistrationRepo.countByActivityIdAndStatus(
+                activity.getId(), RegistrationStatus.CONFIRMED
+        ));
+
+        activityRegistrationService.confirmManualReservation(activity.getId(), waiting.getId());
+
+        assertEquals(RegistrationStatus.CONFIRMED,
+                activityRegistrationRepo.findById(waiting.getId()).orElseThrow().getStatus());
+        assertEquals(0L, activityRegistrationRepo.countByActivityIdAndStatus(
+                activity.getId(), RegistrationStatus.MANUAL_RESERVED
+        ));
+        assertEquals(1L, activityRegistrationRepo.countByActivityIdAndStatus(
+                activity.getId(), RegistrationStatus.CONFIRMED
+        ));
+    }
+
+    @Test
+    void fullCapacityAndConflictingManualReservationsCannotExceedCapacity() {
+        Festival festival = festivalRepo.save(new Festival("Manual Reservation Capacity Festival", 2026));
+        FestivalRegistration confirmedParticipant = createFestivalRegistration(festival, "manual-confirmed");
+        FestivalRegistration firstWaitingParticipant = createFestivalRegistration(festival, "manual-waiting-one");
+        FestivalRegistration secondWaitingParticipant = createFestivalRegistration(festival, "manual-waiting-two");
+        FestivalRegistration ordinaryParticipant = createFestivalRegistration(festival, "manual-ordinary");
+        Activity activity = createActivity(festival, "Manual Reservation Capacity Yoga", 2);
+
+        activityRegistrationRepo.save(new ActivityRegistration(
+                confirmedParticipant, activity, RegistrationStatus.CONFIRMED
+        ));
+        ActivityRegistration firstWaiting = activityRegistrationRepo.save(new ActivityRegistration(
+                firstWaitingParticipant, activity, RegistrationStatus.WAITLISTED
+        ));
+        ActivityRegistration secondWaiting = activityRegistrationRepo.save(new ActivityRegistration(
+                secondWaitingParticipant, activity, RegistrationStatus.WAITLISTED
+        ));
+        activityRegistrationService.manuallyReserveWaitlistedPlace(activity.getId(), firstWaiting.getId());
+
+        assertThrows(IllegalArgumentException.class, () ->
+                activityRegistrationService.manuallyReserveWaitlistedPlace(activity.getId(), secondWaiting.getId()));
+        assertEquals(1L, activityRegistrationRepo.countByActivityIdAndStatus(
+                activity.getId(), RegistrationStatus.MANUAL_RESERVED
+        ));
+
+        ActivityRegistration ordinary = activityRegistrationService.register(new ActivityRegistrationRequest(
+                ordinaryParticipant.getId(), List.of(activity.getId())
+        )).getFirst();
+        assertEquals(RegistrationStatus.WAITLISTED, ordinary.getStatus());
+        assertEquals(0, activityService.getAvailablePlaces(activity));
+        assertThrows(IllegalArgumentException.class, () ->
+                activityRegistrationService.manuallyReserveWaitlistedPlace(activity.getId(), firstWaiting.getId()));
+    }
+
+    @Test
+    void releasingManualReservationReturnsParticipantToWaitlistAndFreesHeldPlace() {
+        Festival festival = festivalRepo.save(new Festival("Manual Release Festival", 2026));
+        FestivalRegistration participant = createFestivalRegistration(festival, "manual-release");
+        Activity activity = createActivity(festival, "Manual Release Yoga", 1);
+        ActivityRegistration waiting = activityRegistrationRepo.save(new ActivityRegistration(
+                participant, activity, RegistrationStatus.WAITLISTED
+        ));
+
+        activityRegistrationService.manuallyReserveWaitlistedPlace(activity.getId(), waiting.getId());
+        activityRegistrationService.releaseManualReservation(activity.getId(), waiting.getId());
+
+        assertEquals(RegistrationStatus.WAITLISTED,
+                activityRegistrationRepo.findById(waiting.getId()).orElseThrow().getStatus());
+        assertEquals(0L, activityRegistrationRepo.countByActivityIdAndStatus(
+                activity.getId(), RegistrationStatus.MANUAL_RESERVED
+        ));
+        assertEquals(1L, activityRegistrationService.getWaitlistedParticipants(activity.getId()).size());
+    }
+
+    @Test
+    void manualOverrideReplacesUncontactedStandardReservationWithoutFreeingCapacity() {
+        Festival festival = festivalRepo.save(new Festival("Manual Override Festival", 2026));
+        FestivalRegistration waitingParticipant = createFestivalRegistration(festival, "override-waiting");
+        FestivalRegistration publicParticipant = createFestivalRegistration(festival, "override-public");
+        Activity activity = createActivity(festival, "Manual Override Yoga", 1);
+        activity.setStartTime(LocalDateTime.now().plusDays(2));
+        activity.setEndTime(LocalDateTime.now().plusDays(2).plusHours(1));
+        activity = activityRepo.save(activity);
+
+        ActivityRegistration offered = new ActivityRegistration(
+                waitingParticipant,
+                activity,
+                RegistrationStatus.WAITLISTED
+        );
+        offered.reserveForOffer();
+        offered = activityRegistrationRepo.save(offered);
+
+        activityRegistrationService.manuallyReserveWaitlistedPlace(activity.getId(), offered.getId());
+
+        ActivityRegistration manualReservation =
+                activityRegistrationRepo.findById(offered.getId()).orElseThrow();
+        assertEquals(RegistrationStatus.MANUAL_RESERVED, manualReservation.getStatus());
+        assertEquals(OfferStatus.NONE, manualReservation.getOfferStatus());
+        assertEquals(1L, activityRegistrationRepo.countByActivityIdAndStatus(
+                activity.getId(), RegistrationStatus.MANUAL_RESERVED
+        ));
+        assertEquals(0, activityService.getAvailablePlaces(activity));
+
+        ActivityRegistration publicRegistration = activityRegistrationService.register(
+                new ActivityRegistrationRequest(publicParticipant.getId(), List.of(activity.getId()))
+        ).getFirst();
+        assertEquals(RegistrationStatus.WAITLISTED, publicRegistration.getStatus());
+
+        activityRegistrationService.confirmManualReservation(activity.getId(), offered.getId());
+        assertEquals(1L, activityRegistrationRepo.countByActivityIdAndStatus(
+                activity.getId(), RegistrationStatus.CONFIRMED
+        ));
+        assertEquals(0L, activityRegistrationRepo.countByActivityIdAndStatus(
+                activity.getId(), RegistrationStatus.MANUAL_RESERVED
+        ));
+        assertEquals(0L, activityRegistrationRepo.countByActivityIdAndOfferStatusIn(
+                activity.getId(),
+                List.of(OfferStatus.AWAITING_CONTACT, OfferStatus.AWAITING_RESPONSE)
+        ));
+    }
+
+    @Test
     void reservingNextWaitlistedParticipantClaimsOneFreedPlace() {
         Festival festival = festivalRepo.save(new Festival("Reservation Festival", 2026));
         FestivalRegistration confirmed = createFestivalRegistration(festival, "reservation-confirmed");

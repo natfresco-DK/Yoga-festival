@@ -2,8 +2,8 @@
 
 ## KB-34 — Afbud og tilbud om frigivne pladser
 
-**Dato:** 1. december 2026  
-**Kunde:** Tina Fresco  
+**Dato:** 1. december 2026
+**Kunde:** Tina Fresco
 **Status:** Godkendt til første leverance
 
 ### Kundebeslutninger
