@@ -68,7 +68,7 @@ public class ActivityService {
 
         if (request.capacity() < occupiedPlaces) {
             throw new IllegalArgumentException(
-                    "Capacity cannot be lower than the number of confirmed registrations and active reservations"
+                    "Capacity cannot be lower than confirmed registrations and active reservations"
             );
         }
 
@@ -96,16 +96,27 @@ public class ActivityService {
         return Math.max(0, (int) (activity.getCapacity() - occupiedPlaces));
     }
 
+    public long getManualReservationCount(Long activityId) {
+        return activityRegistrationRepo.countByActivityIdAndStatus(
+                activityId,
+                RegistrationStatus.MANUAL_RESERVED
+        );
+    }
+
     private long getOccupiedPlaces(Long activityId) {
         long confirmedRegistrations = activityRegistrationRepo.countByActivityIdAndStatus(
                 activityId,
                 RegistrationStatus.CONFIRMED
         );
+        long manuallyReservedPlaces = activityRegistrationRepo.countByActivityIdAndStatus(
+                activityId,
+                RegistrationStatus.MANUAL_RESERVED
+        );
         long activeReservations = activityRegistrationRepo.countByActivityIdAndOfferStatusIn(
                 activityId,
                 List.of(OfferStatus.AWAITING_CONTACT, OfferStatus.AWAITING_RESPONSE)
         );
-        return confirmedRegistrations + activeReservations;
+        return confirmedRegistrations + manuallyReservedPlaces + activeReservations;
     }
 
     private void validateActivityRequest(ActivityRequest request) {

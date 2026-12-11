@@ -45,4 +45,33 @@ class ActivityRegistrationTest {
                 LocalDateTime.of(2026, 12, 9, 14, 0)
         ));
     }
+
+    @Test
+    void manualOverrideClearsAnOfferThatHasNotBeenGiven() {
+        ActivityRegistration registration = new ActivityRegistration(
+                null,
+                null,
+                RegistrationStatus.WAITLISTED
+        );
+        registration.reserveForOffer();
+
+        registration.revokeUncontactedOfferForManualOverride();
+
+        assertEquals(OfferStatus.NONE, registration.getOfferStatus());
+        assertNull(registration.getOfferGivenAt());
+        assertNull(registration.getResponseDeadline());
+    }
+
+    @Test
+    void manuallyOverridingAnOfferAfterContactIsRejected() {
+        ActivityRegistration registration = new ActivityRegistration(
+                null,
+                null,
+                RegistrationStatus.WAITLISTED
+        );
+        registration.reserveForOffer();
+        registration.markOfferAsGiven(LocalDateTime.of(2026, 12, 9, 14, 0));
+
+        assertThrows(IllegalStateException.class, registration::revokeUncontactedOfferForManualOverride);
+    }
 }

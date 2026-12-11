@@ -189,6 +189,8 @@ class ActivityRegistrationServiceTest {
 
         when(activityRegistrationRepo.countByActivityIdAndStatus(10L, RegistrationStatus.CONFIRMED))
                 .thenReturn(1L);
+        when(activityRegistrationRepo.countByActivityIdAndStatus(10L, RegistrationStatus.MANUAL_RESERVED))
+                .thenReturn(0L);
         when(activityRegistrationRepo.countByActivityIdAndOfferStatusIn(
                 10L,
                 java.util.List.of(OfferStatus.AWAITING_CONTACT, OfferStatus.AWAITING_RESPONSE)
@@ -196,7 +198,13 @@ class ActivityRegistrationServiceTest {
         when(activityRegistrationRepo.countByActivityIdAndStatus(10L, RegistrationStatus.WAITLISTED))
                 .thenReturn(0L);
         when(activityRegistrationRepo.existsByFestivalRegistration_Participant_IdAndActivity_IdAndStatusIn(
-                15L, 10L, java.util.List.of(RegistrationStatus.CONFIRMED, RegistrationStatus.WAITLISTED)
+                15L,
+                10L,
+                java.util.List.of(
+                        RegistrationStatus.CONFIRMED,
+                        RegistrationStatus.WAITLISTED,
+                        RegistrationStatus.MANUAL_RESERVED
+                )
         )).thenReturn(false);
         when(activity.getCapacity()).thenReturn(2);
         when(activityRegistrationRepo.save(any(ActivityRegistration.class)))
