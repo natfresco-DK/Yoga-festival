@@ -14,6 +14,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -27,11 +28,18 @@ public class ActivityRegistrationService {
     private final FestivalRegistrationRepo festivalRegistrationRepo;
     private final ActivityRepo activityRepo;
     private final ActivityRegistrationRepo activityRegistrationRepo;
+    private final Clock clock;
 
-    public ActivityRegistrationService(FestivalRegistrationRepo festivalRegistrationRepo, ActivityRepo activityRepo, ActivityRegistrationRepo activityRegistrationRepo) {
+    public ActivityRegistrationService(
+            FestivalRegistrationRepo festivalRegistrationRepo,
+            ActivityRepo activityRepo,
+            ActivityRegistrationRepo activityRegistrationRepo,
+            Clock clock
+    ) {
         this.festivalRegistrationRepo = festivalRegistrationRepo;
         this.activityRepo = activityRepo;
         this.activityRegistrationRepo = activityRegistrationRepo;
+        this.clock = clock;
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
@@ -118,9 +126,26 @@ public class ActivityRegistrationService {
         }
 
         return activityRegistrationRepo
-                .findAllByActivity_IdAndStatusOrderByRegistrationDateAscIdAsc(
+                .findAllByActivity_IdAndStatusAndOfferStatusInOrderByRegistrationDateAscIdAsc(
                         activityId,
-                        RegistrationStatus.WAITLISTED
+                        RegistrationStatus.WAITLISTED,
+                        List.of(OfferStatus.NONE, OfferStatus.AWAITING_CONTACT, OfferStatus.AWAITING_RESPONSE)
+                )
+                .stream()
+                .map(this::toParticipantResponse)
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public List<ActivityParticipantResponse> getOfferHistory(Long activityId) {
+        if (!activityRepo.existsById(activityId)) {
+            throw new IllegalArgumentException("Activity with id " + activityId + " does not exist");
+        }
+
+        return activityRegistrationRepo
+                .findAllByActivity_IdAndOfferStatusInOrderByOfferGivenAtDescIdDesc(
+                        activityId,
+                        List.of(OfferStatus.ACCEPTED, OfferStatus.DECLINED, OfferStatus.EXPIRED)
                 )
                 .stream()
                 .map(this::toParticipantResponse)
@@ -242,7 +267,7 @@ public class ActivityRegistrationService {
                 .orElseThrow(() -> new IllegalArgumentException(
                         "Activity with id " + activityId + " does not exist"
                 ));
-        if (activity.getStartTime().isBefore(LocalDateTime.now().plusHours(24))) {
+        if (activity.getStartTime().isBefore(LocalDateTime.now(clock).plusHours(24))) {
             return Optional.empty();
         }
         if (!hasAvailableCapacity(activity)) {
@@ -275,7 +300,7 @@ public class ActivityRegistrationService {
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
-    public void markOfferAsGiven(Long activityId, Long registrationId) {
+    public boolean markOfferAsGiven(Long activityId, Long registrationId) {
         if (activityId == null || registrationId == null) {
             throw new IllegalArgumentException("Activity ID and registration ID are required");
         }
@@ -290,12 +315,96 @@ public class ActivityRegistrationService {
             throw new IllegalArgumentException("Only a reservation awaiting contact can be marked as offered");
         }
 
-        registration.markOfferAsGiven(LocalDateTime.now());
+        LocalDateTime now = LocalDateTime.now(clock);
+        if (activity.getStartTime().isBefore(now.plusHours(24))) {
+            registration.releaseUncontactedOfferForManualHandling();
+            return false;
+        }
+        registration.markOfferAsGiven(now);
+        return true;
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public boolean acceptOffer(Long activityId, Long registrationId) {
+        Activity activity = lockActivity(activityId);
+        ActivityRegistration registration = findRegistration(activityId, registrationId, activity);
+        LocalDateTime now = LocalDateTime.now(clock);
+        if (registration.getStatus() == RegistrationStatus.WAITLISTED
+                && registration.getOfferStatus() == OfferStatus.EXPIRED) {
+            return false;
+        }
+        if (!isAwaitingResponse(registration)) {
+            throw new IllegalArgumentException("Only an active offer can be accepted");
+        }
+        if (isPastDeadline(registration, now)) {
+            expireOffer(registration, activity);
+            return false;
+        }
+
+        registration.acceptOffer();
+        return true;
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public boolean declineOffer(Long activityId, Long registrationId) {
+        Activity activity = lockActivity(activityId);
+        ActivityRegistration registration = findRegistration(activityId, registrationId, activity);
+        LocalDateTime now = LocalDateTime.now(clock);
+        if (registration.getStatus() == RegistrationStatus.WAITLISTED
+                && registration.getOfferStatus() == OfferStatus.EXPIRED) {
+            return false;
+        }
+        if (!isAwaitingResponse(registration)) {
+            throw new IllegalArgumentException("Only an active offer can be declined");
+        }
+        if (isPastDeadline(registration, now)) {
+            expireOffer(registration, activity);
+            return false;
+        }
+
+        registration.declineOffer();
+        reserveNextEligibleWaitlistedParticipant(activity);
+        return true;
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public int processOfferDeadlines() {
+        LocalDateTime now = LocalDateTime.now(clock);
+        int processed = 0;
+        List<ActivityRegistration> expiredCandidates =
+                activityRegistrationRepo.findAllByOfferStatusAndResponseDeadlineLessThanEqualOrderByResponseDeadlineAscIdAsc(
+                        OfferStatus.AWAITING_RESPONSE,
+                        now
+                );
+        for (ActivityRegistration candidate : expiredCandidates) {
+            Activity activity = activityRepo.findByIdForUpdate(candidate.getActivity().getId())
+                    .orElseThrow(() -> new IllegalArgumentException("Activity no longer exists"));
+            ActivityRegistration registration = findRegistration(activity.getId(), candidate.getId(), activity);
+            if (isAwaitingResponse(registration) && isPastDeadline(registration, now)) {
+                expireOffer(registration, activity);
+                processed++;
+            }
+        }
+
+        List<ActivityRegistration> awaitingContactCandidates =
+                activityRegistrationRepo.findAllByOfferStatus(OfferStatus.AWAITING_CONTACT);
+        for (ActivityRegistration candidate : awaitingContactCandidates) {
+            Activity activity = activityRepo.findByIdForUpdate(candidate.getActivity().getId())
+                    .orElseThrow(() -> new IllegalArgumentException("Activity no longer exists"));
+            ActivityRegistration registration = findRegistration(activity.getId(), candidate.getId(), activity);
+            if (registration.getStatus() == RegistrationStatus.WAITLISTED
+                    && registration.getOfferStatus() == OfferStatus.AWAITING_CONTACT
+                    && activity.getStartTime().isBefore(now.plusHours(24))) {
+                registration.releaseUncontactedOfferForManualHandling();
+                processed++;
+            }
+        }
+        return processed;
     }
 
     private Optional<ActivityRegistration> reserveNextEligibleWaitlistedParticipant(Activity activity) {
         Long activityId = activity.getId();
-        if (activity.getStartTime().isBefore(LocalDateTime.now().plusHours(24))) {
+        if (activity.getStartTime().isBefore(LocalDateTime.now(clock).plusHours(24))) {
             return Optional.empty();
         }
         if (!hasAvailableCapacity(activity)) {
@@ -327,6 +436,21 @@ public class ActivityRegistrationService {
         );
         long manuallyReservedPlaces = countByStatus(activity.getId(), RegistrationStatus.MANUAL_RESERVED);
         return confirmedRegistrations + activeReservations + manuallyReservedPlaces < activity.getCapacity();
+    }
+
+    private boolean isAwaitingResponse(ActivityRegistration registration) {
+        return registration.getStatus() == RegistrationStatus.WAITLISTED
+                && registration.getOfferStatus() == OfferStatus.AWAITING_RESPONSE;
+    }
+
+    private boolean isPastDeadline(ActivityRegistration registration, LocalDateTime now) {
+        return registration.getResponseDeadline() == null
+                || !now.isBefore(registration.getResponseDeadline());
+    }
+
+    private void expireOffer(ActivityRegistration registration, Activity activity) {
+        registration.expireOffer();
+        reserveNextEligibleWaitlistedParticipant(activity);
     }
 
     @Transactional

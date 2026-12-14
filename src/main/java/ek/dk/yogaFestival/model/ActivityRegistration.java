@@ -111,6 +111,39 @@ public class ActivityRegistration {
         if (status != RegistrationStatus.WAITLISTED || getOfferStatus() != OfferStatus.AWAITING_CONTACT) {
             throw new IllegalStateException("Only an offer awaiting contact can be manually overridden");
         }
+        clearUncontactedOffer();
+    }
+
+    public void acceptOffer() {
+        requireAwaitingResponse();
+        status = RegistrationStatus.CONFIRMED;
+        offerStatus = OfferStatus.ACCEPTED;
+    }
+
+    public void declineOffer() {
+        requireAwaitingResponse();
+        offerStatus = OfferStatus.DECLINED;
+    }
+
+    public void expireOffer() {
+        requireAwaitingResponse();
+        offerStatus = OfferStatus.EXPIRED;
+    }
+
+    public void releaseUncontactedOfferForManualHandling() {
+        if (status != RegistrationStatus.WAITLISTED || getOfferStatus() != OfferStatus.AWAITING_CONTACT) {
+            throw new IllegalStateException("Only an offer awaiting contact can be released for manual handling");
+        }
+        clearUncontactedOffer();
+    }
+
+    private void requireAwaitingResponse() {
+        if (status != RegistrationStatus.WAITLISTED || getOfferStatus() != OfferStatus.AWAITING_RESPONSE) {
+            throw new IllegalStateException("Only an active offer can receive a response");
+        }
+    }
+
+    private void clearUncontactedOffer() {
         offerStatus = OfferStatus.NONE;
         offerGivenAt = null;
         responseDeadline = null;
