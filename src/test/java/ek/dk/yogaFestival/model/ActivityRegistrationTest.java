@@ -74,4 +74,43 @@ class ActivityRegistrationTest {
 
         assertThrows(IllegalStateException.class, registration::revokeUncontactedOfferForManualOverride);
     }
+
+    @Test
+    void acceptingOfferConfirmsRegistrationAndDecliningOrExpiringKeepsWaitlistStatus() {
+        ActivityRegistration accepted = offeredRegistration();
+        accepted.acceptOffer();
+        assertEquals(RegistrationStatus.CONFIRMED, accepted.getStatus());
+        assertEquals(OfferStatus.ACCEPTED, accepted.getOfferStatus());
+
+        ActivityRegistration declined = offeredRegistration();
+        declined.declineOffer();
+        assertEquals(RegistrationStatus.WAITLISTED, declined.getStatus());
+        assertEquals(OfferStatus.DECLINED, declined.getOfferStatus());
+
+        ActivityRegistration expired = offeredRegistration();
+        expired.expireOffer();
+        assertEquals(RegistrationStatus.WAITLISTED, expired.getStatus());
+        assertEquals(OfferStatus.EXPIRED, expired.getOfferStatus());
+    }
+
+    @Test
+    void terminalOfferCannotReceiveAnotherResponse() {
+        ActivityRegistration registration = offeredRegistration();
+        registration.declineOffer();
+
+        assertThrows(IllegalStateException.class, registration::acceptOffer);
+        assertThrows(IllegalStateException.class, registration::declineOffer);
+        assertThrows(IllegalStateException.class, registration::expireOffer);
+    }
+
+    private ActivityRegistration offeredRegistration() {
+        ActivityRegistration registration = new ActivityRegistration(
+                null,
+                null,
+                RegistrationStatus.WAITLISTED
+        );
+        registration.reserveForOffer();
+        registration.markOfferAsGiven(LocalDateTime.of(2026, 12, 9, 14, 0));
+        return registration;
+    }
 }

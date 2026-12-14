@@ -295,7 +295,7 @@ class ActivityParticipantSecurityIntegrationTest {
                         activity.getId(), registration.getId())
                         .with(user("admin").roles("ADMIN"))
                         .with(csrf()))
-                .andExpect(status().isOk());
+                .andExpect(status().isNoContent());
 
         ActivityRegistration updated = activityRegistrationRepo.findById(registration.getId()).orElseThrow();
         assertEquals(OfferStatus.AWAITING_RESPONSE, updated.getOfferStatus());
