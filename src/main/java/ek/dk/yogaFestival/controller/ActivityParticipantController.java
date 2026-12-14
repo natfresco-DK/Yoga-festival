@@ -2,6 +2,8 @@ package ek.dk.yogaFestival.controller;
 
 import ek.dk.yogaFestival.dto.ActivityParticipantResponse;
 import ek.dk.yogaFestival.service.ActivityRegistrationService;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -38,6 +40,11 @@ public class ActivityParticipantController {
         return registrationService.getManualReservations(activityId);
     }
 
+    @GetMapping("/api/activities/{activityId}/offers/history")
+    public List<ActivityParticipantResponse> getOfferHistory(@PathVariable Long activityId) {
+        return registrationService.getOfferHistory(activityId);
+    }
+
     @PostMapping("/api/activities/{activityId}/waitlist/{registrationId}/manual-reserve")
     public void manuallyReserveWaitlistedPlace(
             @PathVariable Long activityId,
@@ -71,10 +78,32 @@ public class ActivityParticipantController {
     }
 
     @PostMapping("/api/activities/{activityId}/participants/{registrationId}/offer-given")
-    public void markOfferAsGiven(
+    public ResponseEntity<Void> markOfferAsGiven(
             @PathVariable Long activityId,
             @PathVariable Long registrationId
     ) {
-        registrationService.markOfferAsGiven(activityId, registrationId);
+        return registrationService.markOfferAsGiven(activityId, registrationId)
+                ? ResponseEntity.noContent().build()
+                : ResponseEntity.status(HttpStatus.CONFLICT).build();
+    }
+
+    @PostMapping("/api/activities/{activityId}/participants/{registrationId}/offer/accept")
+    public ResponseEntity<Void> acceptOffer(
+            @PathVariable Long activityId,
+            @PathVariable Long registrationId
+    ) {
+        return registrationService.acceptOffer(activityId, registrationId)
+                ? ResponseEntity.noContent().build()
+                : ResponseEntity.status(HttpStatus.CONFLICT).build();
+    }
+
+    @PostMapping("/api/activities/{activityId}/participants/{registrationId}/offer/decline")
+    public ResponseEntity<Void> declineOffer(
+            @PathVariable Long activityId,
+            @PathVariable Long registrationId
+    ) {
+        return registrationService.declineOffer(activityId, registrationId)
+                ? ResponseEntity.noContent().build()
+                : ResponseEntity.status(HttpStatus.CONFLICT).build();
     }
 }

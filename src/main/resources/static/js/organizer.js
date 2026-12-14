@@ -3,6 +3,7 @@ const participantList = document.querySelector("#participant-list");
 const cancelledList = document.querySelector("#cancelled-list");
 const waitlistList = document.querySelector("#waitlist-list");
 const reservationList = document.querySelector("#reservation-list");
+const offerHistoryList = document.querySelector("#offer-history-list");
 const selectedActivityLabel = document.querySelector("#selected-activity-label");
 const message = document.querySelector("#organizer-message");
 const confirmationDialog = document.querySelector("#organizer-confirmation-dialog");
@@ -21,6 +22,43 @@ let refreshInProgress = false;
 function showError(text) {
     message.textContent = text;
     message.hidden = false;
+}
+
+async function respondToOffer(registrationId, participantName, responseType) {
+    const accepting = responseType === "accept";
+    const action = accepting ? "accepteret" : "afslået";
+    if (!await confirmAction(
+        `Har ${participantName} faktisk ${action} tilbuddet?`,
+        accepting ? "Registrér accept" : "Registrér afslag"
+    )) {
+        return;
+    }
+
+    try {
+        clearError();
+        const activityId = encodeURIComponent(selectedActivityId);
+        const encodedRegistrationId = encodeURIComponent(registrationId);
+        const response = await fetch(
+            `/api/activities/${activityId}/participants/${encodedRegistrationId}/offer/${responseType}`,
+            {
+                method: "POST",
+                headers: {"Content-Type": "application/x-www-form-urlencoded;charset=UTF-8"},
+                body: new URLSearchParams({_csrf: getCsrfToken()})
+            }
+        );
+        if (response.status === 409) {
+            await refreshOverview();
+            throw new Error("Tilbudsfristen er udløbet; tilbuddet kan ikke længere besvares.");
+        }
+        if (!response.ok) {
+            throw new Error("Deltagerens svar kunne ikke registreres.");
+        }
+        await refreshOverview();
+        clearError();
+    } catch (error) {
+        console.error("Could not register offer response:", error);
+        showError(error.message || "Deltagerens svar kunne ikke registreres.");
+    }
 }
 
 function clearError() {
@@ -102,10 +140,11 @@ async function loadParticipants(activityId, showLoading = false) {
         cancelledList.replaceChildren("Indlæser afmeldte deltagere …");
         waitlistList.replaceChildren("Indlæser venteliste …");
         reservationList.replaceChildren("Indlæser manuelt reserverede pladser …");
+        offerHistoryList.replaceChildren("Indlæser tilbudshistorik …");
     }
 
     const encodedActivityId = encodeURIComponent(activityId);
-    const [participants, cancelledParticipants, waitlistedParticipants, manualReservations] = await Promise.all([
+    const [participants, cancelledParticipants, waitlistedParticipants, manualReservations, offerHistory] = await Promise.all([
         fetchJson(
             `/api/activities/${encodedActivityId}/participants`,
             "Deltagerlisten kunne ikke indlæses."
@@ -121,6 +160,10 @@ async function loadParticipants(activityId, showLoading = false) {
         fetchJson(
             `/api/activities/${encodedActivityId}/manual-reservations`,
             "Listen over manuelt reserverede pladser kunne ikke indlæses."
+        ),
+        fetchJson(
+            `/api/activities/${encodedActivityId}/offers/history`,
+            "Tilbudshistorikken kunne ikke indlæses."
         )
     ]);
 
@@ -153,6 +196,7 @@ async function loadParticipants(activityId, showLoading = false) {
         true
     );
     renderManualReservations(manualReservations);
+    renderOfferHistory(offerHistory);
 }
 
 function renderParticipants(
@@ -263,7 +307,57 @@ function renderParticipants(
             card.append(offerButton);
         }
 
+        if (showPosition && participant.offerStatus === "AWAITING_RESPONSE") {
+            const acceptButton = document.createElement("button");
+            acceptButton.type = "button";
+            acceptButton.className = "btn btn-primary";
+            acceptButton.textContent = "Registrér accept";
+            acceptButton.addEventListener("click", () => {
+                respondToOffer(participant.registrationId, participant.name, "accept");
+            });
+            const declineButton = document.createElement("button");
+            declineButton.type = "button";
+            declineButton.className = "btn btn-secondary";
+            declineButton.textContent = "Registrér afslag";
+            declineButton.addEventListener("click", () => {
+                respondToOffer(participant.registrationId, participant.name, "decline");
+            });
+            card.append(acceptButton, declineButton);
+        }
+
         list.append(card);
+    });
+}
+
+function renderOfferHistory(offers) {
+    offerHistoryList.replaceChildren();
+    if (offers.length === 0) {
+        offerHistoryList.append("Der er ingen afsluttede tilbud.");
+        return;
+    }
+
+    const statusLabels = {
+        ACCEPTED: "Accepteret",
+        DECLINED: "Afslået",
+        EXPIRED: "Udløbet"
+    };
+    offers.forEach(offer => {
+        const card = document.createElement("article");
+        card.className = "participant-card";
+        const status = document.createElement("span");
+        status.className = "participant-status";
+        status.textContent = statusLabels[offer.offerStatus] || offer.offerStatus;
+        const name = document.createElement("h3");
+        name.textContent = offer.name;
+        const email = document.createElement("p");
+        email.textContent = offer.email;
+        card.append(status, name, email);
+        if (offer.offerGivenAt) {
+            const offeredAt = document.createElement("p");
+            offeredAt.textContent = `Tilbud givet ${formatDateTime(offer.offerGivenAt)}`;
+            card.append(offeredAt);
+        }
+        offerHistoryList.append(card);
     });
 }
 
@@ -400,7 +494,9 @@ async function markOfferAsGiven(registrationId, participantName) {
             }
         );
         if (!response.ok) {
-            throw new Error("Tilbuddet kunne ikke registreres.");
+            throw new Error(response.status === 409
+                ? "Der er mindre end 24 timer til aktiviteten. Pladsen håndteres manuelt."
+                : "Tilbuddet kunne ikke registreres.");
         }
         await refreshOverview();
         clearError();
@@ -441,6 +537,7 @@ async function refreshOverview() {
         cancelledList.replaceChildren("Den valgte aktivitet findes ikke længere.");
         waitlistList.replaceChildren("Den valgte aktivitet findes ikke længere.");
         reservationList.replaceChildren("Den valgte aktivitet findes ikke længere.");
+        offerHistoryList.replaceChildren("Den valgte aktivitet findes ikke længere.");
         renderActivities();
     }
 }
