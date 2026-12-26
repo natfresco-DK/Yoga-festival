@@ -39,6 +39,33 @@ body {
     gap: 20px;
 }
 
+.site-nav {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+}
+
+.nav-link {
+    border-radius: 8px;
+    padding: 9px 12px;
+    color: var(--text);
+    text-decoration: none;
+    font-size: 14px;
+    font-weight: 650;
+}
+
+.nav-link:hover,
+.nav-link.current {
+    background: #eaf0eb;
+    color: var(--primary-dark);
+}
+
+.nav-link:focus-visible {
+    outline: 3px solid var(--focus);
+    outline-offset: 2px;
+}
+
 .brand {
     display: flex;
     align-items: center;
@@ -539,6 +566,19 @@ h1 {
 }
 
 @media (max-width: 700px) {
+    .header-content {
+        min-height: 0;
+        flex-wrap: wrap;
+        justify-content: center;
+        padding-block: 12px;
+    }
+
+    .site-nav {
+        order: 1;
+        flex-basis: 100%;
+        flex-wrap: wrap;
+    }
+
     .registration-layout,
     .organizer-layout {
         grid-template-columns: 1fr;
