@@ -32,6 +32,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -63,6 +64,43 @@ class ActivityParticipantSecurityIntegrationTest {
 
     @Autowired
     private ParticipantRepo participantRepo;
+
+    @Test
+    void anonymousUserCannotAccessActivitiesPage() throws Exception {
+        mockMvc.perform(get("/activities"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/login"));
+    }
+
+    @Test
+    void publicPagesDoNotShowLinksToAdminPages() throws Exception {
+        mockMvc.perform(get("/registration"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.not(
+                        org.hamcrest.Matchers.containsString("href=\"/activities\"")
+                )))
+                .andExpect(content().string(org.hamcrest.Matchers.not(
+                        org.hamcrest.Matchers.containsString("href=\"/organizer\"")
+                )));
+
+        mockMvc.perform(get("/login"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.not(
+                        org.hamcrest.Matchers.containsString("href=\"/activities\"")
+                )))
+                .andExpect(content().string(org.hamcrest.Matchers.not(
+                        org.hamcrest.Matchers.containsString("href=\"/organizer\"")
+                )));
+    }
+
+    @Test
+    void adminRemainsLoggedInAndSeesAdminNavigationOnRegistrationPage() throws Exception {
+        mockMvc.perform(get("/registration").with(user("admin").roles("ADMIN")))
+                .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("href=\"/activities\"")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("href=\"/organizer\"")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("action=\"/api/logout\"")));
+    }
 
     @Test
     void anonymousUserCannotCancelRegistration() throws Exception {

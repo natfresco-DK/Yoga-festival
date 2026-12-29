@@ -8,12 +8,7 @@
     <script th:src="@{/js/registration.js}" type="module"></script>
 </head>
 <body>
-<header class="site-header">
-    <div class="container header-content">
-        <a th:href="@{/registration}" class="brand">Yogafestivalen</a>
-        <a th:href="@{/login}" class="btn-secondary">Administratorlogin</a>
-    </div>
-</header>
+<div th:replace="~{fragments/navbar :: navbar('registration')}"></div>
 
 <main class="container">
     <div class="page-heading">

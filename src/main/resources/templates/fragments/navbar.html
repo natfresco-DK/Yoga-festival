@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="da" xmlns:th="http://www.thymeleaf.org">
+<body>
+<header class="site-header" th:fragment="navbar(activePage)">
+    <div class="container header-content">
+        <a th:href="@{/registration}" class="brand">Yogafestivalen</a>
+        <nav class="site-nav" aria-label="Hovednavigation">
+            <a th:href="@{/registration}" class="nav-link"
+               th:classappend="${activePage == 'registration'} ? ' current' : ''"
+               th:attr="aria-current=${activePage == 'registration' ? 'page' : null}">Tilmelding</a>
+            <a th:if="${isAdmin}" th:href="@{/activities}" class="nav-link"
+               th:classappend="${activePage == 'activities'} ? ' current' : ''"
+               th:attr="aria-current=${activePage == 'activities' ? 'page' : null}">Aktiviteter</a>
+            <a th:if="${isAdmin}" th:href="@{/organizer}" class="nav-link"
+               th:classappend="${activePage == 'organizer'} ? ' current' : ''"
+               th:attr="aria-current=${activePage == 'organizer' ? 'page' : null}">Arrangøroversigt</a>
+            <a th:unless="${isAdmin}" th:href="@{/login}" class="nav-link"
+               th:classappend="${activePage == 'login'} ? ' current' : ''"
+               th:attr="aria-current=${activePage == 'login' ? 'page' : null}">Administratorlogin</a>
+        </nav>
+        <form th:if="${isAdmin}" th:action="@{/api/logout}" method="post">
+            <button class="btn btn-secondary" type="submit">Log ud</button>
+        </form>
+    </div>
+</header>
+</body>
+</html>

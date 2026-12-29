@@ -7,11 +7,7 @@
     <link rel="stylesheet" th:href="@{/css/styles.css}">
 </head>
 <body>
-<header class="site-header">
-    <div class="container header-content">
-        <a th:href="@{/}" class="brand">Yogafestivalen</a>
-    </div>
-</header>
+<div th:replace="~{fragments/navbar :: navbar('login')}"></div>
 
 <main class="container">
     <div class="page-heading">
